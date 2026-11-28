@@ -174,6 +174,9 @@ public class SpawnManager : MonoBehaviour
     // --- TEMPORAL: Spawning y movimiento aleatorio para la IA hasta integrar GOAP ---
     private void AlIniciarTurno(int jugadorActual, int numeroTurno)
     {
+        // El turno de la IA lo controla ahora el Behaviour Tree global (BTAIGlobal)
+        if (BTAIGlobal.Activo) return;
+
         if (!habilitarIATemporal || jugadorActual != aiJugadorId) return;
 
         Dictionary<Vector2Int, HexCelda> mapa = gridGenerator != null

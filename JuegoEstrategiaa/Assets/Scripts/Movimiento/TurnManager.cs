@@ -33,18 +33,15 @@ public class DeclaracionAtaque
 
 /// <summary>
 /// Gestor modular de turnos y fases de juego.
-/// Soporta 1 jugador humano y al menos 2 IAs rivales sin hardcodear lógica.
+/// Partida de 1 jugador humano (jugador 0) contra 1 IA (jugador 1).
 /// </summary>
 public class TurnManager : MonoBehaviour
 {
     public static TurnManager Instancia { get; private set; }
 
-    [Header("Configuración de Jugadores")]
-    [Tooltip("Número total de participantes (1 Humano + mínimo 2 IAs).")]
-    [SerializeField] private int numeroJugadores = 3;
-
-    [Tooltip("Índices de los jugadores controlados por la IA (0 = Jugador 1 Humano, 1 = IA 1, 2 = IA 2...).")]
-    [SerializeField] private List<int> jugadoresIA = new List<int> { 1, 2 };
+    // Jugadores fijos: el mapa solo tiene un bando IA (Propietario.IA) y un cuartel enemigo
+    private const int numeroJugadores = 2;
+    private static readonly List<int> jugadoresIA = new List<int> { 1 };
 
     [Header("Tiempos de Fases")]
     [SerializeField] private float pausaFaseAutomatica = 0.8f;
@@ -93,31 +90,12 @@ public class TurnManager : MonoBehaviour
             return;
         }
 
-        ValidarConfiguracionJugadores();
         InicializarEconomia();
     }
 
     private void Start()
     {
         IniciarNuevaRonda();
-    }
-
-    private void ValidarConfiguracionJugadores()
-    {
-        // Garantizar mínimo 1 humano y al menos 2 IAs (mínimo 3 jugadores)
-        if (numeroJugadores < 3)
-        {
-            numeroJugadores = 3;
-        }
-
-        if (jugadoresIA == null || jugadoresIA.Count < 2)
-        {
-            jugadoresIA = new List<int>();
-            for (int i = 1; i < numeroJugadores; i++)
-            {
-                jugadoresIA.Add(i);
-            }
-        }
     }
 
     private void InicializarEconomia()
@@ -211,7 +189,8 @@ public class TurnManager : MonoBehaviour
                 PrepararFaseReclutamiento();
                 if (TurnoDeIA)
                 {
-                    corrutinaFaseActiva = StartCoroutine(RutinaReclutamientoIA());
+                    // Behaviour Tree global: recluta si puede y pasa solo a Movimiento
+                    corrutinaFaseActiva = StartCoroutine(BTAIGlobal.Instancia.TurnoReclutamiento(JugadorActual));
                 }
                 break;
 
@@ -219,7 +198,8 @@ public class TurnManager : MonoBehaviour
                 PrepararFaseMovimiento();
                 if (TurnoDeIA)
                 {
-                    corrutinaFaseActiva = StartCoroutine(RutinaMovimientoIA());
+                    // Behaviour Tree global: elige una orden, mueve y pasa solo a Ataque
+                    corrutinaFaseActiva = StartCoroutine(BTAIGlobal.Instancia.TurnoMovimiento(JugadorActual));
                 }
                 break;
 
@@ -311,7 +291,7 @@ public class TurnManager : MonoBehaviour
     {
         procesandoFaseAutomatica = true;
         Debug.Log("<color=green>--- FASE 1: RECURSOS (AUTOMÁTICA) ---</color>");
-        Debug.Log("Otorgando recursos de casillas controladas tanto al jugador como a las IAs rivales...");
+        Debug.Log("Otorgando recursos de casillas controladas al jugador y a la IA...");
 
         DistribuirRecursosACasillasControladas();
 
@@ -482,34 +462,6 @@ public class TurnManager : MonoBehaviour
         Debug.Log("Solo se permite reclutar unidades en cuarteles. El movimiento está bloqueado.");
     }
 
-    private IEnumerator RutinaReclutamientoIA()
-    {
-        yield return new WaitForSeconds(pausaAccionIA);
-
-        // Si la IA tiene cuarteles y dinero, intentará spawnear
-        SpawnManager spawn = SpawnManager.Instancia != null ? SpawnManager.Instancia : FindFirstObjectByType<SpawnManager>();
-        HexGridGenerator grid = FindFirstObjectByType<HexGridGenerator>();
-
-        if (grid != null && spawn != null)
-        {
-            List<HexCelda> cuartelesIA = new List<HexCelda>();
-            foreach (HexCelda c in grid.ObtenerMapaCeldas().Values)
-            {
-                if (c.terreno == TipoTerreno.Cuartel && DeterminarDuenioCelda(c) == JugadorActual)
-                {
-                    cuartelesIA.Add(c);
-                }
-            }
-
-            Debug.Log($"[IA Reclutamiento] IA {JugadorActual + 1} revisa {cuartelesIA.Count} cuartel(es).");
-        }
-
-        yield return new WaitForSeconds(pausaAccionIA);
-
-        // Pasar a la siguiente fase
-        AvanzarFase();
-    }
-
     // -------------------------------------------------------------
     // FASE 3: MOVIMIENTO
     // -------------------------------------------------------------
@@ -534,7 +486,9 @@ public class TurnManager : MonoBehaviour
                 LimiteMovimiento limite = u.GetComponent<LimiteMovimiento>();
                 int puntos = limite != null ? limite.PuntosRestantes : u.rangoMovimientoCasillas;
                 puntosMovimientoRestantes[u] = puntos;
-                ultimaCeldaRegistrada[u] = u.CeldaActual;
+                // Una unidad recien spawneada puede no tener casilla todavia:
+                // se registrara en cuanto la tenga (ActualizarSeguimientoMovimiento)
+                if (u.CeldaActual != null) ultimaCeldaRegistrada[u] = u.CeldaActual;
             }
         }
     }
@@ -545,13 +499,13 @@ public class TurnManager : MonoBehaviour
         {
             if (u == null || u.jugadorId != JugadorActual || u.CeldaActual == null) continue;
 
-            if (!ultimaCeldaRegistrada.ContainsKey(u))
+            // Sin casilla previa conocida: registrar la actual sin gastar movimiento
+            if (!ultimaCeldaRegistrada.TryGetValue(u, out HexCelda celdaPrevia) || celdaPrevia == null)
             {
                 ultimaCeldaRegistrada[u] = u.CeldaActual;
                 continue;
             }
 
-            HexCelda celdaPrevia = ultimaCeldaRegistrada[u];
             if (u.CeldaActual != celdaPrevia && !u.EnMovimiento)
             {
                 // La unidad completó un desplazamiento: calcular coste y descontar
@@ -601,77 +555,11 @@ public class TurnManager : MonoBehaviour
         return true;
     }
 
-    private IEnumerator RutinaMovimientoIA()
+    /// <summary>Casillas que aun puede recorrer la unidad en esta fase de movimiento.</summary>
+    public int PuntosMovimientoRestantes(Unidad u)
     {
-        yield return new WaitForSeconds(pausaAccionIA);
-
-        // Mover cada unidad de la IA hacia el enemigo más cercano hasta agotar movimiento
-        HexGridGenerator grid = FindFirstObjectByType<HexGridGenerator>();
-        var mapa = grid != null ? grid.ObtenerMapaCeldas() : null;
-
-        if (mapa != null)
-        {
-            foreach (Unidad unidad in new List<Unidad>(Unidad.Todas))
-            {
-                if (unidad == null || unidad.jugadorId != JugadorActual || unidad.CeldaActual == null) continue;
-
-                Unidad objetivo = BuscarObjetivoMasCercano(unidad);
-                if (objetivo == null || objetivo.CeldaActual == null) continue;
-
-                List<HexCelda> camino = AEstrella.BuscarCamino(unidad.CeldaActual, objetivo.CeldaActual, mapa);
-                if (camino == null || camino.Count < 2) continue;
-
-                camino.RemoveAt(camino.Count - 1); // No pisar la celda del enemigo
-                if (camino.Count < 2) continue;
-
-                // Limitar por puntos restantes
-                int puntos = puntosMovimientoRestantes.ContainsKey(unidad) ? puntosMovimientoRestantes[unidad] : unidad.rangoMovimientoCasillas;
-                if (puntos <= 0) continue;
-
-                List<HexCelda> caminoRecortado = new List<HexCelda> { camino[0] };
-                for (int i = 1; i < camino.Count && i <= puntos; i++)
-                {
-                    if (Unidad.EnCelda(camino[i]) == null)
-                    {
-                        caminoRecortado.Add(camino[i]);
-                    }
-                    else break;
-                }
-
-                if (unidad.MoverPorCamino(caminoRecortado))
-                {
-                    while (unidad.EnMovimiento) yield return null;
-                    if (puntosMovimientoRestantes.ContainsKey(unidad))
-                    {
-                        puntosMovimientoRestantes[unidad] = Mathf.Max(0, puntosMovimientoRestantes[unidad] - (caminoRecortado.Count - 1));
-                    }
-                }
-            }
-        }
-
-        yield return new WaitForSeconds(pausaAccionIA);
-
-        // Avanzar a la fase de ataque
-        AvanzarFase();
-    }
-
-    private Unidad BuscarObjetivoMasCercano(Unidad origen)
-    {
-        Unidad mejor = null;
-        int mejorDist = int.MaxValue;
-        Vector2Int posOrigen = new Vector2Int(origen.CeldaActual.q, origen.CeldaActual.r);
-
-        foreach (Unidad u in Unidad.Todas)
-        {
-            if (u == null || u.jugadorId == origen.jugadorId || u.CeldaActual == null) continue;
-            int dist = HexGridUtils.CalcularDistanciaHex(posOrigen, new Vector2Int(u.CeldaActual.q, u.CeldaActual.r));
-            if (dist < mejorDist)
-            {
-                mejorDist = dist;
-                mejor = u;
-            }
-        }
-        return mejor;
+        if (u == null) return 0;
+        return puntosMovimientoRestantes.TryGetValue(u, out int pts) ? pts : u.rangoMovimientoCasillas;
     }
 
     // -------------------------------------------------------------

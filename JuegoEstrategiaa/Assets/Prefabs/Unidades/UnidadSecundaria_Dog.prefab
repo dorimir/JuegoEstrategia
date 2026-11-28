@@ -116,6 +116,7 @@ MonoBehaviour:
   terrenoFavorito: 0
   terrenoPenalizado: 2
   coste: 2
+  tipoUnidad: 0
   puntosAtaque: 1
   puntosDefensa: 1
   influenciaTropa: 10

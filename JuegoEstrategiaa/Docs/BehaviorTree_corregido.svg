@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2893" height="885" viewBox="0 0 2893 885">
+<rect width="2893" height="885" fill="white"/>
+<g stroke="black" stroke-width="2" fill="none">
+<line x1="1446.0" y1="77.0" x2="687.0" y2="189.0"/>
+<line x1="687.0" y1="221.0" x2="687.0" y2="333.0"/>
+<line x1="687.0" y1="367.0" x2="112.0" y2="435.5"/>
+<line x1="687.0" y1="367.0" x2="274.0" y2="450.5"/>
+<line x1="687.0" y1="367.0" x2="452.0" y2="467.0"/>
+<line x1="452.0" y1="523.0" x2="361.5" y2="623.0"/>
+<line x1="361.5" y1="657.0" x2="280.5" y2="740.5"/>
+<line x1="361.5" y1="657.0" x2="442.5" y2="748.0"/>
+<line x1="452.0" y1="523.0" x2="542.5" y2="603.0"/>
+<line x1="687.0" y1="367.0" x2="1262.0" y2="467.0"/>
+<line x1="1262.0" y1="523.0" x2="685.5" y2="623.0"/>
+<line x1="685.5" y1="657.0" x2="604.5" y2="733.0"/>
+<line x1="685.5" y1="657.0" x2="766.5" y2="748.0"/>
+<line x1="1262.0" y1="523.0" x2="1009.5" y2="623.0"/>
+<line x1="1009.5" y1="657.0" x2="928.5" y2="733.0"/>
+<line x1="1009.5" y1="657.0" x2="1090.5" y2="748.0"/>
+<line x1="1262.0" y1="523.0" x2="1333.5" y2="623.0"/>
+<line x1="1333.5" y1="657.0" x2="1252.5" y2="725.5"/>
+<line x1="1333.5" y1="657.0" x2="1414.5" y2="740.5"/>
+<line x1="1262.0" y1="523.0" x2="1657.5" y2="623.0"/>
+<line x1="1657.5" y1="657.0" x2="1576.5" y2="748.0"/>
+<line x1="1657.5" y1="657.0" x2="1738.5" y2="740.5"/>
+<line x1="1262.0" y1="523.0" x2="1838.5" y2="595.5"/>
+<line x1="1446.0" y1="77.0" x2="2205.0" y2="177.0"/>
+<line x1="2205.0" y1="233.0" x2="1628.5" y2="333.0"/>
+<line x1="1628.5" y1="367.0" x2="1547.5" y2="435.5"/>
+<line x1="1628.5" y1="367.0" x2="1709.5" y2="458.0"/>
+<line x1="2205.0" y1="233.0" x2="1952.5" y2="333.0"/>
+<line x1="1952.5" y1="367.0" x2="1871.5" y2="443.0"/>
+<line x1="1952.5" y1="367.0" x2="2033.5" y2="458.0"/>
+<line x1="2205.0" y1="233.0" x2="2276.5" y2="333.0"/>
+<line x1="2276.5" y1="367.0" x2="2195.5" y2="450.5"/>
+<line x1="2276.5" y1="367.0" x2="2357.5" y2="460.0"/>
+<line x1="2205.0" y1="233.0" x2="2600.5" y2="333.0"/>
+<line x1="2600.5" y1="367.0" x2="2519.5" y2="450.5"/>
+<line x1="2600.5" y1="367.0" x2="2681.5" y2="458.0"/>
+<line x1="2205.0" y1="233.0" x2="2781.5" y2="313.0"/>
+</g>
+<rect x="1415.0" y="43.0" width="62" height="34" fill="white" stroke="black" stroke-width="2.5"/>
+<line x1="1430.0" y1="60.0" x2="1460.0" y2="60.0" stroke="black" stroke-width="2.5"/>
+<polyline points="1451.0,52.0 1461.0,60.0 1451.0,68.0" fill="none" stroke="black" stroke-width="2.5"/>
+<text x="1485.0" y="65.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-style="italic" fill="#555">Turno de la IA</text>
+<rect x="627.0" y="189.0" width="120" height="32" rx="14" fill="white" stroke="black" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="687.0" y="210.0" font-family="Arial, Helvetica, sans-serif" font-size="14" text-anchor="middle">Siempre éxito</text>
+<rect x="656.0" y="333.0" width="62" height="34" fill="white" stroke="black" stroke-width="2.5"/>
+<line x1="671.0" y1="350.0" x2="701.0" y2="350.0" stroke="black" stroke-width="2.5"/>
+<polyline points="692.0,342.0 702.0,350.0 692.0,358.0" fill="none" stroke="black" stroke-width="2.5"/>
+<text x="726.0" y="355.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-style="italic" fill="#555">Reclutar</text>
+<ellipse cx="112.0" cy="495.0" rx="72.0" ry="59.5" fill="white" stroke="black" stroke-width="2"/>
+<text x="112.0" y="470.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">¿Tenemos</text>
+<text x="112.0" y="485.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">suficientes</text>
+<text x="112.0" y="500.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">monedas para la</text>
+<text x="112.0" y="515.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">unidad más</text>
+<text x="112.0" y="530.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">barata?</text>
+<ellipse cx="274.0" cy="495.0" rx="72.0" ry="44.5" fill="white" stroke="black" stroke-width="2"/>
+<text x="274.0" y="485.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">¿Hay cuartel</text>
+<text x="274.0" y="500.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">propio con</text>
+<text x="274.0" y="515.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">casilla libre?</text>
+<circle cx="452.0" cy="495.0" r="28.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="452.0" y="506.0" font-family="Arial, Helvetica, sans-serif" font-size="32" text-anchor="middle">?</text>
+<text x="488.0" y="500.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-style="italic" fill="#555">Elegir cuartel</text>
+<rect x="330.5" y="623.0" width="62" height="34" fill="white" stroke="black" stroke-width="2.5"/>
+<line x1="345.5" y1="640.0" x2="375.5" y2="640.0" stroke="black" stroke-width="2.5"/>
+<polyline points="366.5,632.0 376.5,640.0 366.5,648.0" fill="none" stroke="black" stroke-width="2.5"/>
+<ellipse cx="280.5" cy="785.0" rx="72.0" ry="44.5" fill="white" stroke="black" stroke-width="2"/>
+<text x="280.5" y="775.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">¿Hay cuarteles</text>
+<text x="280.5" y="790.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">sin enemigos</text>
+<text x="280.5" y="805.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">adyacentes?</text>
+<ellipse cx="442.5" cy="785.0" rx="72.0" ry="37.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="442.5" y="782.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Elegir uno de</text>
+<text x="442.5" y="797.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">esos cuarteles</text>
+<ellipse cx="542.5" cy="640.0" rx="72.0" ry="37.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="542.5" y="637.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Elegir el cuartel</text>
+<text x="542.5" y="652.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">menos amenazado</text>
+<circle cx="1262.0" cy="495.0" r="28.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="1262.0" y="506.0" font-family="Arial, Helvetica, sans-serif" font-size="32" text-anchor="middle">?</text>
+<text x="1298.0" y="500.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-style="italic" fill="#555">Elegir tipo de unidad</text>
+<rect x="654.5" y="623.0" width="62" height="34" fill="white" stroke="black" stroke-width="2.5"/>
+<line x1="669.5" y1="640.0" x2="699.5" y2="640.0" stroke="black" stroke-width="2.5"/>
+<polyline points="690.5,632.0 700.5,640.0 690.5,648.0" fill="none" stroke="black" stroke-width="2.5"/>
+<ellipse cx="604.5" cy="785.0" rx="72.0" ry="52.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="604.5" y="767.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">¿El cuartel</text>
+<text x="604.5" y="782.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">elegido tiene</text>
+<text x="604.5" y="797.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">enemigos</text>
+<text x="604.5" y="812.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">adyacentes?</text>
+<ellipse cx="766.5" cy="785.0" rx="72.0" ry="37.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="766.5" y="782.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Elegir unidad</text>
+<text x="766.5" y="797.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">tipo &quot;Alto RM&quot;</text>
+<rect x="978.5" y="623.0" width="62" height="34" fill="white" stroke="black" stroke-width="2.5"/>
+<line x1="993.5" y1="640.0" x2="1023.5" y2="640.0" stroke="black" stroke-width="2.5"/>
+<polyline points="1014.5,632.0 1024.5,640.0 1014.5,648.0" fill="none" stroke="black" stroke-width="2.5"/>
+<ellipse cx="928.5" cy="785.0" rx="72.0" ry="52.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="928.5" y="767.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">¿Mi equipo tiene</text>
+<text x="928.5" y="782.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">baja influencia</text>
+<text x="928.5" y="797.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">de tropas frente</text>
+<text x="928.5" y="812.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">al enemigo?</text>
+<ellipse cx="1090.5" cy="785.0" rx="72.0" ry="37.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="1090.5" y="782.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Elegir unidad</text>
+<text x="1090.5" y="797.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">tipo protectora</text>
+<rect x="1302.5" y="623.0" width="62" height="34" fill="white" stroke="black" stroke-width="2.5"/>
+<line x1="1317.5" y1="640.0" x2="1347.5" y2="640.0" stroke="black" stroke-width="2.5"/>
+<polyline points="1338.5,632.0 1348.5,640.0 1338.5,648.0" fill="none" stroke="black" stroke-width="2.5"/>
+<ellipse cx="1252.5" cy="785.0" rx="72.0" ry="59.5" fill="white" stroke="black" stroke-width="2"/>
+<text x="1252.5" y="760.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">¿Hay influencia</text>
+<text x="1252.5" y="775.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">de tropas</text>
+<text x="1252.5" y="790.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">enemigas en la</text>
+<text x="1252.5" y="805.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">zona de mis</text>
+<text x="1252.5" y="820.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">banderas?</text>
+<ellipse cx="1414.5" cy="785.0" rx="72.0" ry="44.5" fill="white" stroke="black" stroke-width="2"/>
+<text x="1414.5" y="775.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Elegir unidad</text>
+<text x="1414.5" y="790.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">tipo &quot;Alto</text>
+<text x="1414.5" y="805.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Alcance&quot;</text>
+<rect x="1626.5" y="623.0" width="62" height="34" fill="white" stroke="black" stroke-width="2.5"/>
+<line x1="1641.5" y1="640.0" x2="1671.5" y2="640.0" stroke="black" stroke-width="2.5"/>
+<polyline points="1662.5,632.0 1672.5,640.0 1662.5,648.0" fill="none" stroke="black" stroke-width="2.5"/>
+<ellipse cx="1576.5" cy="785.0" rx="72.0" ry="37.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="1576.5" y="782.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">¿Influencia baja</text>
+<text x="1576.5" y="797.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">de estructuras?</text>
+<ellipse cx="1738.5" cy="785.0" rx="72.0" ry="44.5" fill="white" stroke="black" stroke-width="2"/>
+<text x="1738.5" y="775.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Elegir unidad con</text>
+<text x="1738.5" y="790.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">alto rango de</text>
+<text x="1738.5" y="805.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">movimiento</text>
+<ellipse cx="1838.5" cy="640.0" rx="72.0" ry="44.5" fill="white" stroke="black" stroke-width="2"/>
+<text x="1838.5" y="630.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Elegir la unidad</text>
+<text x="1838.5" y="645.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">más cara que se</text>
+<text x="1838.5" y="660.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">pueda pagar</text>
+<circle cx="2205.0" cy="205.0" r="28.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="2205.0" y="216.0" font-family="Arial, Helvetica, sans-serif" font-size="32" text-anchor="middle">?</text>
+<text x="2241.0" y="210.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-style="italic" fill="#555">Estrategia</text>
+<rect x="1597.5" y="333.0" width="62" height="34" fill="white" stroke="black" stroke-width="2.5"/>
+<line x1="1612.5" y1="350.0" x2="1642.5" y2="350.0" stroke="black" stroke-width="2.5"/>
+<polyline points="1633.5,342.0 1643.5,350.0 1633.5,358.0" fill="none" stroke="black" stroke-width="2.5"/>
+<ellipse cx="1547.5" cy="495.0" rx="72.0" ry="59.5" fill="white" stroke="black" stroke-width="2"/>
+<text x="1547.5" y="470.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">¿Hay estructuras</text>
+<text x="1547.5" y="485.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">en peligro?</text>
+<text x="1547.5" y="500.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">(enemigos en la</text>
+<text x="1547.5" y="515.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">zona de mis</text>
+<text x="1547.5" y="530.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">banderas)</text>
+<ellipse cx="1709.5" cy="495.0" rx="72.0" ry="37.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="1709.5" y="492.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Orden: defender</text>
+<text x="1709.5" y="507.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">estructuras</text>
+<rect x="1921.5" y="333.0" width="62" height="34" fill="white" stroke="black" stroke-width="2.5"/>
+<line x1="1936.5" y1="350.0" x2="1966.5" y2="350.0" stroke="black" stroke-width="2.5"/>
+<polyline points="1957.5,342.0 1967.5,350.0 1957.5,358.0" fill="none" stroke="black" stroke-width="2.5"/>
+<ellipse cx="1871.5" cy="495.0" rx="72.0" ry="52.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="1871.5" y="477.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">¿Mi equipo tiene</text>
+<text x="1871.5" y="492.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">baja influencia</text>
+<text x="1871.5" y="507.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">de tropas frente</text>
+<text x="1871.5" y="522.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">al enemigo?</text>
+<ellipse cx="2033.5" cy="495.0" rx="72.0" ry="37.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="2033.5" y="492.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Orden: defender</text>
+<text x="2033.5" y="507.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">tropas (campana)</text>
+<rect x="2245.5" y="333.0" width="62" height="34" fill="white" stroke="black" stroke-width="2.5"/>
+<line x1="2260.5" y1="350.0" x2="2290.5" y2="350.0" stroke="black" stroke-width="2.5"/>
+<polyline points="2281.5,342.0 2291.5,350.0 2281.5,358.0" fill="none" stroke="black" stroke-width="2.5"/>
+<ellipse cx="2195.5" cy="495.0" rx="72.0" ry="44.5" fill="white" stroke="black" stroke-width="2"/>
+<text x="2195.5" y="485.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">¿Tengo más</text>
+<text x="2195.5" y="500.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">influencia que el</text>
+<text x="2195.5" y="515.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">enemigo?</text>
+<ellipse cx="2357.5" cy="495.0" rx="72.0" ry="35.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="2357.5" y="500.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Planear ataque</text>
+<rect x="2569.5" y="333.0" width="62" height="34" fill="white" stroke="black" stroke-width="2.5"/>
+<line x1="2584.5" y1="350.0" x2="2614.5" y2="350.0" stroke="black" stroke-width="2.5"/>
+<polyline points="2605.5,342.0 2615.5,350.0 2605.5,358.0" fill="none" stroke="black" stroke-width="2.5"/>
+<ellipse cx="2519.5" cy="495.0" rx="72.0" ry="44.5" fill="white" stroke="black" stroke-width="2"/>
+<text x="2519.5" y="485.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">¿Hay banderas</text>
+<text x="2519.5" y="500.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">disponibles para</text>
+<text x="2519.5" y="515.0" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">capturar?</text>
+<ellipse cx="2681.5" cy="495.0" rx="72.0" ry="37.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="2681.5" y="492.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Planear capturar</text>
+<text x="2681.5" y="507.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">banderas</text>
+<ellipse cx="2781.5" cy="350.0" rx="72.0" ry="37.0" fill="white" stroke="black" stroke-width="2"/>
+<text x="2781.5" y="347.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">Avanzar hacia la</text>
+<text x="2781.5" y="362.5" font-family="Arial, Helvetica, sans-serif" font-size="13.5" text-anchor="middle">bandera central</text>
+</svg>

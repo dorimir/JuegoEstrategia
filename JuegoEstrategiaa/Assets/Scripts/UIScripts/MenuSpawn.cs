@@ -130,6 +130,20 @@ public class MenuSpawn : MonoBehaviour
         celdaElegida = null;
         panel.SetActive(false);
     }
+    // Prefabs de los botones de la IA (lo usa el Behaviour Tree BTAIGlobal)
+    public List<Unidad> ObtenerUnidadesIA()
+    {
+        List<Unidad> unidades = new List<Unidad>();
+        if (botonesIA == null) return unidades;
+
+        foreach (GameObject btnObj in botonesIA)
+        {
+            BotonTropa boton = btnObj != null ? btnObj.GetComponent<BotonTropa>() : null;
+            if (boton != null && boton.tropa != null && !unidades.Contains(boton.tropa)) unidades.Add(boton.tropa);
+        }
+        return unidades;
+    }
+
     public Unidad ObtenerUnidadAleatoriaIA()
     {
         if (botonesIA == null || botonesIA.Length == 0) return null;

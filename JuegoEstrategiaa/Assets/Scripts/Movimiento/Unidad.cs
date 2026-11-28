@@ -52,6 +52,18 @@ public class Unidad : MonoBehaviour
     [Header("Coste de la unidad")]
     [SerializeField] private int coste = 0;
 
+    public enum TipoUnidad : int
+    {
+        Protector = 0,
+        AltoAlcance = 1,
+        AltoRangoMovimiento = 2
+    }
+
+    [Header("Tipo de unidad")]
+    [Tooltip("Protector, Alto Alcance o Alto Rango de Movimiento (RM)")]
+    [SerializeField] private TipoUnidad tipoUnidad = TipoUnidad.Protector;
+    public TipoUnidad Tipo => tipoUnidad;
+
     // =====================================================================
     //  COMBATE ESTILO MAGIC
     //  puntosAtaque / puntosDefensa = Fuerza / Resistencia (el "3/4" de una carta)
@@ -66,7 +78,39 @@ public class Unidad : MonoBehaviour
 
     [Header("Influencia Táctica")]
     [Tooltip("Peso de influencia que proyecta esta tropa en el mapa de influencia")]
-    public int influenciaTropa = 5;
+    [SerializeField] private int influenciaTropaActual;
+
+    public int influenciaTropa => RecalcularInfluencia();
+
+    /// <summary>
+    /// Recalcula la influencia y la guarda en influenciaTropaActual (visible en el Inspector).
+    /// En Play usa los valores efectivos (con bonos de terreno); en Editor usa los valores base
+    /// para no crear un CombateManager en la escena al validar.
+    /// </summary>
+    public int RecalcularInfluencia()
+    {
+        int ataque, resistencia;
+        if (Application.isPlaying)
+        {
+            ataque = CombateManager.CalcularAtaque(this);
+            resistencia = CombateManager.CalcularResistencia(this);
+        }
+        else
+        {
+            ataque = puntosAtaque;
+            resistencia = puntosDefensa;
+        }
+
+        int bonusAlcance = Mathf.Max(0, alcanceAtaque - 1);
+        influenciaTropaActual = Mathf.Max(1, 2 * ataque + resistencia + bonusAlcance);
+        return influenciaTropaActual;
+    }
+
+    // Se llama al cambiar valores en el Inspector: así el campo nunca se queda en 0
+    protected virtual void OnValidate()
+    {
+        RecalcularInfluencia();
+    }
 
     [Header("Debug / Temporal")]
     public bool esAtaque = false;
@@ -129,6 +173,14 @@ public class Unidad : MonoBehaviour
     public void EstablecerCoordenadaInicial(Vector2Int coordenada)
     {
         coordenadaInicial = coordenada;
+
+        // Ocupar la casilla YA (no esperar a Start, que va un frame tarde):
+        // asi EnCelda() la ve enseguida y nadie la encuentra sin casilla.
+        if (tablero == null) tablero = FindObjectOfType<HexGridGenerator>();
+        if (tablero != null && tablero.ObtenerMapaCeldas().TryGetValue(coordenada, out HexCelda celda))
+        {
+            celdaActual = celda;
+        }
     }
 
     protected virtual void OnDestroy()
@@ -163,6 +215,9 @@ public class Unidad : MonoBehaviour
             }
             if (celdaActual != null) transform.position = celdaActual.transform.position + Vector3.back;
         }
+
+        // Ya tiene casilla: calcular la influencia con los bonos de terreno
+        RecalcularInfluencia();
     }
 
     // ---------- Gestión de Selección y Resaltado ----------
@@ -537,6 +592,9 @@ public class Unidad : MonoBehaviour
 
         enMovimiento = false;
         Deseleccionar();
+
+        // La casilla cambió: el terreno puede dar otros bonos
+        RecalcularInfluencia();
 
         if (InfluenceMapManager.Instancia != null)
         {

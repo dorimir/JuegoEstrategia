@@ -116,11 +116,12 @@ MonoBehaviour:
   terrenoFavorito: 0
   terrenoPenalizado: 2
   coste: 0
+  tipoUnidad: 1
   puntosAtaque: 1
   puntosDefensa: 1
-  influenciaTropa: 10
+  influenciaTropaActual: 3
   esAtaque: 0
   alcanceAtaque: 1
   tipoAtaque: 1
   radioDeOido: 6
-  defensaBase: 10
+  defensaBase: 5

@@ -62,6 +62,9 @@ public class ControladorSpawnIA : MonoBehaviour
 
     private void AlIniciarTurno(int jugadorActual, int numeroTurno)
     {
+        // El turno de la IA lo controla ahora el Behaviour Tree global (BTAIGlobal)
+        if (BTAIGlobal.Activo) return;
+
         if (jugadorActual != aiJugadorId) return;
         StopAllCoroutines();
         StartCoroutine(EjecutarFlujoSpawnIA());

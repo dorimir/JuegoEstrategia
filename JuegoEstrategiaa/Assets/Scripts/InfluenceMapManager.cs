@@ -217,6 +217,44 @@ public class InfluenceMapManager : MonoBehaviour
     }
 
     // =========================================================================
+    // 2b. TOTALES POR BANDO (para el Behaviour Tree)
+    //     Se cuentan directamente desde las unidades y las casillas, NO sumando
+    //     los mapas: en los mapas cada unidad se reparte por varias casillas
+    //     (contaria muchas veces) y los mapas no se recalculan al spawnear.
+    // =========================================================================
+
+    /// <summary>Suma de influenciaTropa de todas las unidades vivas de un jugador.</summary>
+    public float FuerzaTotalTropas(int jugadorId)
+    {
+        float total = 0f;
+        foreach (Unidad u in Unidad.Todas)
+        {
+            if (u != null && !u.EstaMuerta && u.jugadorId == jugadorId)
+            {
+                total += u.influenciaTropa;
+            }
+        }
+        return total;
+    }
+
+    /// <summary>Suma de influenciaTerreno de las casillas (banderas, cuarteles...) de un propietario.</summary>
+    public float FuerzaTotalEstructuras(Propietario propietario)
+    {
+        if (tablero == null) tablero = FindObjectOfType<HexGridGenerator>();
+        if (tablero == null) return 0f;
+
+        float total = 0f;
+        foreach (HexCelda celda in tablero.ObtenerMapaCeldas().Values)
+        {
+            if (celda != null && celda.propietario == propietario)
+            {
+                total += celda.influenciaTerreno;
+            }
+        }
+        return total;
+    }
+
+    // =========================================================================
     // 3. LÓGICA INTERNA DE PROPAGACIÓN
     // =========================================================================
 
