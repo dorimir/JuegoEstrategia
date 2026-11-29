@@ -84,6 +84,9 @@ public class MonedasYBanderas : MonoBehaviour
                 if (unidad.jugadorId == 0) PonerBanderaAzul(celda);
                 else PonerBanderaRoja(celda); // Necesitaremos un sprite para la IA
 
+                // La bandera cambia de dueno: el mapa de influencia de estructuras tiene que saberlo ya
+                if (InfluenceMapManager.Instancia != null) InfluenceMapManager.Instancia.ActualizarTodosLosMapas();
+
                 ActualizarTextos();
             }
         }

@@ -120,8 +120,8 @@ public class InfluenceMapManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Fusiona Tropas Jugador (+) y Tropas IA (-).
-    /// Positivo = Superioridad Jugador | Negativo = Superioridad IA | 0 = Equilibrio o vacío.
+    /// Fusiona Tropas Jugador y Tropas IA en un valor entre 0 y 1 (sin negativos):
+    /// 0 = domina la IA | 0.5 = equilibrio o vacio | 1 = domina el Jugador.
     /// </summary>
     public Dictionary<HexCelda, float> CalcularMapaTropasFusionado()
     {
@@ -129,10 +129,7 @@ public class InfluenceMapManager : MonoBehaviour
         CalcularMapaTropasIA();
         InicializarDiccionario(mapaTropasFusionado);
 
-        foreach (HexCelda celda in tablero.ObtenerMapaCeldas().Values)
-        {
-            mapaTropasFusionado[celda] = mapaTropasJugador[celda] - mapaTropasIA[celda];
-        }
+        FusionarNormalizado(mapaTropasJugador, mapaTropasIA, mapaTropasFusionado);
         return mapaTropasFusionado;
     }
 
@@ -173,7 +170,7 @@ public class InfluenceMapManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Fusiona Estructuras Jugador (+) y Estructuras IA (-).
+    /// Fusiona Estructuras Jugador y Estructuras IA en un valor entre 0 y 1 (0.5 = equilibrio).
     /// </summary>
     public Dictionary<HexCelda, float> CalcularMapaEstructurasFusionado()
     {
@@ -181,10 +178,7 @@ public class InfluenceMapManager : MonoBehaviour
         CalcularMapaEstructurasIA();
         InicializarDiccionario(mapaEstructurasFusionado);
 
-        foreach (HexCelda celda in tablero.ObtenerMapaCeldas().Values)
-        {
-            mapaEstructurasFusionado[celda] = mapaEstructurasJugador[celda] - mapaEstructurasIA[celda];
-        }
+        FusionarNormalizado(mapaEstructurasJugador, mapaEstructurasIA, mapaEstructurasFusionado);
         return mapaEstructurasFusionado;
     }
 
@@ -199,7 +193,23 @@ public class InfluenceMapManager : MonoBehaviour
         {
             return valor;
         }
-        return 0f;
+        return EsFusionado(tipo) ? Equilibrio : 0f;
+    }
+
+    /// <summary>
+    /// Riesgo de una casilla para un bando, entre 0 (seguro o equilibrado) y 1 (el rival domina al maximo).
+    /// Solo para capas fusionadas. El Jugador (0) teme valores por debajo de 0.5; la IA, por encima.
+    /// </summary>
+    public float RiesgoPara(int jugadorId, TipoMapaInfluencia tipoFusionado, HexCelda celda)
+    {
+        float valor = ObtenerValor(tipoFusionado, celda);
+        float ventajaRival = (jugadorId == 0) ? Equilibrio - valor : valor - Equilibrio;
+        return Mathf.Clamp01(ventajaRival * 2f);
+    }
+
+    public static bool EsFusionado(TipoMapaInfluencia tipo)
+    {
+        return tipo == TipoMapaInfluencia.TropasFusionado || tipo == TipoMapaInfluencia.EstructurasFusionado;
     }
 
     private Dictionary<HexCelda, float> ObtenerDiccionarioPorTipo(TipoMapaInfluencia tipo)
@@ -240,7 +250,7 @@ public class InfluenceMapManager : MonoBehaviour
     /// <summary>Suma de influenciaTerreno de las casillas (banderas, cuarteles...) de un propietario.</summary>
     public float FuerzaTotalEstructuras(Propietario propietario)
     {
-        if (tablero == null) tablero = FindObjectOfType<HexGridGenerator>();
+        if (tablero == null) tablero = FindFirstObjectByType<HexGridGenerator>();
         if (tablero == null) return 0f;
 
         float total = 0f;
@@ -257,6 +267,28 @@ public class InfluenceMapManager : MonoBehaviour
     // =========================================================================
     // 3. LÓGICA INTERNA DE PROPAGACIÓN
     // =========================================================================
+
+    /// <summary>Valor de una capa fusionada cuando ningun bando tiene ventaja.</summary>
+    public const float Equilibrio = 0.5f;
+
+    /// <summary>
+    /// Interpola la diferencia (Jugador - IA) de cada casilla al rango 0..1 usando la mayor
+    /// diferencia absoluta del mapa: -max -> 0, 0 -> 0.5, +max -> 1. Asi no hay valores negativos.
+    /// </summary>
+    private void FusionarNormalizado(Dictionary<HexCelda, float> jugador, Dictionary<HexCelda, float> ia, Dictionary<HexCelda, float> destino)
+    {
+        float maxAbs = 0f;
+        foreach (HexCelda celda in tablero.ObtenerMapaCeldas().Values)
+        {
+            maxAbs = Mathf.Max(maxAbs, Mathf.Abs(jugador[celda] - ia[celda]));
+        }
+
+        foreach (HexCelda celda in tablero.ObtenerMapaCeldas().Values)
+        {
+            float diferencia = jugador[celda] - ia[celda];
+            destino[celda] = maxAbs > 0f ? Mathf.InverseLerp(-maxAbs, maxAbs, diferencia) : Equilibrio;
+        }
+    }
 
     private void InicializarDiccionario(Dictionary<HexCelda, float> diccionario)
     {
@@ -316,7 +348,8 @@ public class InfluenceMapManager : MonoBehaviour
             }
 
             float valor = capaActual.TryGetValue(celda, out float v) ? v : 0f;
-            float t = Mathf.Clamp(valor / 15f, -1f, 1f);
+            // Fusionadas: 0..1 (0.5 = equilibrio) -> -1..1. Capas de un solo bando: 0..15 -> 0..1.
+            float t = EsFusionado(capaVisualActiva) ? (valor - Equilibrio) * 2f : Mathf.Clamp(valor / 15f, -1f, 1f);
             Color colorDebug;
 
             if (t > 0.05f)

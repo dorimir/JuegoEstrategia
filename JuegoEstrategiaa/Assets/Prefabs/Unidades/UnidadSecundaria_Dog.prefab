@@ -115,7 +115,7 @@ MonoBehaviour:
   rangoMovimientoCasillas: 4
   terrenoFavorito: 0
   terrenoPenalizado: 2
-  coste: 2
+  coste: 4
   tipoUnidad: 0
   puntosAtaque: 1
   puntosDefensa: 1

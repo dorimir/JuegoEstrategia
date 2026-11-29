@@ -102,6 +102,9 @@ public class SpawnManager : MonoBehaviour
         nueva.EstablecerCoordenadaInicial(new Vector2Int(celda.q, celda.r));
         nueva.gameObject.SetActive(true);
 
+        // Nueva tropa en el tablero (jugador o IA): actualizar el mapa de influencia
+        if (InfluenceMapManager.Instancia != null) InfluenceMapManager.Instancia.ActualizarTodosLosMapas();
+
         Debug.Log($"[SpawnManager] Jugador {jugadorId} ha spawneado {prefab.name} en ({celda.q}, {celda.r}).");
         return true;
     }

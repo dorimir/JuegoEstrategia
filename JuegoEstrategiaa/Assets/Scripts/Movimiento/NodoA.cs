@@ -6,13 +6,15 @@ public class NodoA
     public int g;       // coste real desde el inicio
     public int h;       // estimacion hasta el destino
     public int f;       // g + h
+    public int pasos;   // casillas recorridas desde el inicio (para respetar el rango)
 
-    public NodoA(HexCelda celda, NodoA padre, int g, int h)
+    public NodoA(HexCelda celda, NodoA padre, int g, int h, int pasos = 0)
     {
         this.celda = celda;
         this.padre = padre;
         this.g = g;
         this.h = h;
+        this.pasos = pasos;
         f = g + h;
     }
 }

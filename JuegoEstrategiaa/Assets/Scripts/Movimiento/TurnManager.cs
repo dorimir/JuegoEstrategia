@@ -508,11 +508,12 @@ public class TurnManager : MonoBehaviour
 
             if (u.CeldaActual != celdaPrevia && !u.EnMovimiento)
             {
-                // La unidad completó un desplazamiento: calcular coste y descontar
-                int distancia = HexGridUtils.CalcularDistanciaHex(
+                // La unidad completó un desplazamiento: se descuentan las casillas que de verdad
+                // recorrió (si rodeó a otras unidades, el camino es más largo que la línea recta)
+                int distancia = Mathf.Max(u.PasosUltimoMovimiento, HexGridUtils.CalcularDistanciaHex(
                     new Vector2Int(celdaPrevia.q, celdaPrevia.r),
                     new Vector2Int(u.CeldaActual.q, u.CeldaActual.r)
-                );
+                ));
 
                 if (!puntosMovimientoRestantes.ContainsKey(u))
                 {

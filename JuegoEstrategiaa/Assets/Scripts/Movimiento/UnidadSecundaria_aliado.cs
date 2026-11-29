@@ -125,7 +125,7 @@ public class UnidadSecundaria : Unidad
     /// <summary>Mejor casilla libre junto al aliado que este dentro del rango de movimiento.</summary>
     private List<HexCelda> BuscarCaminoHaciaAliado(Unidad aliado, Dictionary<Vector2Int, HexCelda> mapa)
     {
-        HashSet<HexCelda> alcanzables = HexGridUtils.ObtenerCasillasEnRango(CeldaActual, rangoMovimientoCasillas, mapa);
+        HashSet<HexCelda> alcanzables = CasillasAlcanzables();   // las unidades bloquean el paso
         HashSet<HexCelda> junto = HexGridUtils.ObtenerCasillasEnRango(aliado.CeldaActual, 1, mapa);
 
         List<HexCelda> candidatas = new List<HexCelda>();
@@ -146,7 +146,8 @@ public class UnidadSecundaria : Unidad
         foreach (HexCelda destino in candidatas)
         {
             List<HexCelda> camino = AEstrella.BuscarCamino(CeldaActual, destino, mapa, jugadorId,
-                esAtaque: esAtaque, pesoMovimiento: pesoMovimiento, pesoTropas: pesoTropas);
+                esAtaque: esAtaque, pesoMovimiento: pesoMovimiento, pesoTropas: pesoTropas,
+                maxPasos: PasosDisponibles());
             if (camino != null && camino.Count >= 2) return camino;
         }
         return null;

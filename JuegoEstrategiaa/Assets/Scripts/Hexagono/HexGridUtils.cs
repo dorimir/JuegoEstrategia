@@ -69,7 +69,7 @@ public static class HexGridUtils
             return vecinos;
     }
 
-    public static HashSet<HexCelda> ObtenerCasillasEnRango(HexCelda origen, int rangoPasos, Dictionary<Vector2Int, HexCelda> mapa, bool attacking = false, Unidad.TipoAtaque? tipoAtaque = null)
+    public static HashSet<HexCelda> ObtenerCasillasEnRango(HexCelda origen, int rangoPasos, Dictionary<Vector2Int, HexCelda> mapa, bool attacking = false, Unidad.TipoAtaque? tipoAtaque = null, bool bloquearUnidades = false)
     {
         HashSet<HexCelda> alcanzables = new HashSet<HexCelda>();
         Dictionary<HexCelda, int> distancias = new Dictionary<HexCelda, int>();
@@ -91,6 +91,9 @@ public static class HexGridUtils
             {
                 // Infranqueable (Agua)
                 if (vecino.costeMovimiento >= 999) continue;
+
+                // Para moverse: ninguna unidad (aliada o enemiga) deja pasar
+                if (bloquearUnidades && Unidad.EnCelda(vecino) != null) continue;
 
                 int nuevaDistancia = pasosActuales + 1;
 

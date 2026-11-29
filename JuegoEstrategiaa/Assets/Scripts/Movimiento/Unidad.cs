@@ -49,7 +49,11 @@ public class Unidad : MonoBehaviour
     [Header("Terreno penalizado")]
     [SerializeField] private TipoTerreno terrenoPenalizado = TipoTerreno.Montana;
 
+    // Precio segun el poder de la unidad (recalcular si se cambian sus estadisticas):
+    //   poder = 2*ataque + defensa + (rangoMovimiento - 2)/2 + (alcance - 1) + (si es Protector: defensaBase/5)
+    //   coste = max(1, redondear(poder) - 2)
     [Header("Coste de la unidad")]
+    [Tooltip("Ver la formula en el comentario de arriba: el precio sigue al poder de la unidad.")]
     [SerializeField] private int coste = 0;
 
     public enum TipoUnidad : int
@@ -192,7 +196,7 @@ public class Unidad : MonoBehaviour
 
     protected IEnumerator Start()
     {
-        if (tablero == null) tablero = FindObjectOfType<HexGridGenerator>();
+        if (tablero == null) tablero = FindFirstObjectByType<HexGridGenerator>();
 
         while (tablero == null || tablero.ObtenerMapaCeldas().Count == 0)
         {
@@ -250,11 +254,7 @@ public class Unidad : MonoBehaviour
     {
         if (tablero == null || celdaActual == null) return;
 
-        casillasResaltadas = HexGridUtils.ObtenerCasillasEnRango(
-            celdaActual,
-            rangoMovimientoCasillas,
-            tablero.ObtenerMapaCeldas()
-        );
+        casillasResaltadas = CasillasAlcanzables();
 
         foreach (HexCelda celda in casillasResaltadas)
         {
@@ -263,6 +263,19 @@ public class Unidad : MonoBehaviour
                 celda.EstablecerEnRango(true);
             }
         }
+    }
+
+    /// <summary>Casillas que le quedan este turno (rango que le queda; las unidades bloquean el paso).</summary>
+    public int PasosDisponibles()
+    {
+        return TurnManager.Instancia != null ? TurnManager.Instancia.PuntosMovimientoRestantes(this) : rangoMovimientoCasillas;
+    }
+
+    /// <summary>Casillas a las que puede llegar ahora mismo sin atravesar agua ni otras unidades.</summary>
+    public HashSet<HexCelda> CasillasAlcanzables()
+    {
+        if (tablero == null || celdaActual == null) return new HashSet<HexCelda>();
+        return HexGridUtils.ObtenerCasillasEnRango(celdaActual, PasosDisponibles(), tablero.ObtenerMapaCeldas(), bloquearUnidades: true);
     }
 
     /// <summary>
@@ -548,19 +561,15 @@ public class Unidad : MonoBehaviour
         if (destino == celdaActual) return;
         if (EnCelda(destino) != null) return;
 
-        HashSet<HexCelda> casillasValidas = HexGridUtils.ObtenerCasillasEnRango(
-            celdaActual,
-            rangoMovimientoCasillas,
-            tablero.ObtenerMapaCeldas()
-        );
-
-        if (!casillasValidas.Contains(destino))
+        if (!CasillasAlcanzables().Contains(destino))
         {
-            Debug.LogWarning($"[Unidad] La casilla ({destino.q}, {destino.r}) está fuera del rango.");
+            Debug.LogWarning($"[Unidad] La casilla ({destino.q}, {destino.r}) está fuera del rango (le quedan {PasosDisponibles()} casillas).");
             return;
         }
 
-        List<HexCelda> camino = AEstrella.BuscarCamino(celdaActual, destino, tablero.ObtenerMapaCeldas(), jugadorId, esAtaque: esAtaque, pesoEstructuras: pesoEstructuras, pesoMovimiento: pesoMovimiento, pesoTropas: pesoTropas);
+        List<HexCelda> camino = AEstrella.BuscarCamino(celdaActual, destino, tablero.ObtenerMapaCeldas(), jugadorId,
+            esAtaque: esAtaque, pesoEstructuras: pesoEstructuras, pesoMovimiento: pesoMovimiento, pesoTropas: pesoTropas,
+            maxPasos: PasosDisponibles());
         if (camino == null || camino.Count < 2) return;
 
         LimpiarResaltadoRango();
@@ -575,9 +584,13 @@ public class Unidad : MonoBehaviour
         return true;
     }
 
+    /// <summary>Casillas recorridas en el ultimo desplazamiento (TurnManager las descuenta del rango).</summary>
+    public int PasosUltimoMovimiento { get; private set; }
+
     protected IEnumerator RecorrerCamino(List<HexCelda> camino)
     {
         enMovimiento = true;
+        PasosUltimoMovimiento = camino.Count - 1;
 
         foreach (HexCelda celda in camino)
         {

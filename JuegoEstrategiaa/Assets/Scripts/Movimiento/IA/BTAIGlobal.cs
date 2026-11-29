@@ -122,6 +122,8 @@ public class BTAIGlobal : MonoBehaviour
     [Range(0f, 1f)] [SerializeField] private float umbralInfluenciaBaja = 0.8f;
     [Tooltip("Zona de mis banderas = la bandera y las casillas a esta distancia.")]
     [SerializeField] private int radioZonaBanderas = 2;
+    [Tooltip("Una bandera esta en peligro si el riesgo del mapa de influencia de tropas (0..1) en su zona supera este valor.")]
+    [Range(0f, 1f)] [SerializeField] private float umbralRiesgoBandera = 0.5f;
     [Tooltip("Una unidad esta 'en peligro' si tiene enemigos a esta distancia.")]
     [SerializeField] private int radioPeligroTropas = 2;
 
@@ -181,7 +183,7 @@ public class BTAIGlobal : MonoBehaviour
                     new HojaBT(BajaInfluenciaDeTropas),
                     new HojaBT(() => ElegirUnidadDeTipo(Unidad.TipoUnidad.Protector))),
                 new SecuenciaBT(
-                    new HojaBT(EnemigosEnZonaDeMisBanderas),
+                    new HojaBT(HayBanderaMiaEnPeligro),
                     new HojaBT(() => ElegirUnidadDeTipo(Unidad.TipoUnidad.AltoAlcance))),
                 new SecuenciaBT(
                     new HojaBT(BajaInfluenciaDeEstructuras),
@@ -190,7 +192,7 @@ public class BTAIGlobal : MonoBehaviour
         ));
 
         arbolEstrategia = new SelectorBT(
-            new SecuenciaBT(new HojaBT(EnemigosEnZonaDeMisBanderas), new HojaBT(OrdenDefenderEstructuras)),
+            new SecuenciaBT(new HojaBT(HayBanderaMiaEnPeligro), new HojaBT(OrdenDefenderEstructuras)),
             new SecuenciaBT(new HojaBT(BajaInfluenciaDeTropas),      new HojaBT(OrdenDefenderTropas)),
             new SecuenciaBT(new HojaBT(TengoMasInfluenciaQueElEnemigo), new HojaBT(OrdenAtacar)),
             new SecuenciaBT(new HojaBT(HayBanderasParaCapturar),     new HojaBT(OrdenCapturarBanderas)),
@@ -222,7 +224,6 @@ public class BTAIGlobal : MonoBehaviour
                        : $"no ha podido reclutar {unidadElegida.name}.");
 
             if (MenuSpawn.Instancia != null) MenuSpawn.Instancia.Cerrar();
-            if (creada && InfluenceMapManager.Instancia != null) InfluenceMapManager.Instancia.ActualizarTodosLosMapas();
         }
         else
         {
@@ -263,6 +264,9 @@ public class BTAIGlobal : MonoBehaviour
         jugadorId = jugador;
         HexGridGenerator tablero = FindFirstObjectByType<HexGridGenerator>();
         mapa = tablero != null ? tablero.ObtenerMapaCeldas() : new Dictionary<Vector2Int, HexCelda>();
+
+        // Decidir siempre con los mapas de influencia al dia
+        if (InfluenceMapManager.Instancia != null) InfluenceMapManager.Instancia.ActualizarTodosLosMapas();
 
         cuartelElegido = null;
         celdaSpawn = null;
@@ -401,8 +405,8 @@ public class BTAIGlobal : MonoBehaviour
         return mia < umbralInfluenciaBaja * enemiga;
     }
 
-    /// <summary>Zona de mis banderas = cada bandera mia y las casillas a radioZonaBanderas de ella.</summary>
-    private bool EnemigosEnZonaDeMisBanderas()
+    /// <summary>¿Alguna bandera mia en peligro segun el mapa de influencia de tropas? (ver BanderaMasAmenazada)</summary>
+    private bool HayBanderaMiaEnPeligro()
     {
         return BanderaMasAmenazada() != null;
     }
@@ -416,10 +420,12 @@ public class BTAIGlobal : MonoBehaviour
         HexCelda bandera = BanderaMasAmenazada();
         if (bandera == null) return false;
 
+        // Ir a por los enemigos que ya estan en la zona; si aun no ha entrado nadie
+        // (el riesgo viene de enemigos que se acercan), proteger la propia bandera
         List<Unidad> invasores = EnemigosCerca(bandera, radioZonaBanderas);
         foreach (Unidad u in MisUnidades())
         {
-            destinos[u] = MasCercana(u.CeldaActual, invasores).CeldaActual;
+            destinos[u] = invasores.Count > 0 ? MasCercana(u.CeldaActual, invasores).CeldaActual : bandera;
         }
         orden = Orden.DefenderEstructuras;
         return true;
@@ -511,30 +517,25 @@ public class BTAIGlobal : MonoBehaviour
     // =====================================================================
 
     /// <summary>
-    /// Mueve la unidad a la casilla LIBRE de su alcance que mas la acerca al destino.
-    /// Asi las unidades de detras no se quedan bloqueadas por sus aliados: se reparten
-    /// alrededor del objetivo en vez de amontonarse.
+    /// Mueve la unidad a la casilla libre de su alcance que mas la acerca al destino.
+    /// Las unidades (aliadas y enemigas) bloquean el paso, asi que se reparten alrededor
+    /// del objetivo en vez de amontonarse, y el camino nunca supera los pasos que le quedan.
     /// </summary>
     private IEnumerator MoverHacia(Unidad unidad, HexCelda destino)
     {
         if (unidad == null || unidad.EstaMuerta || unidad.EnMovimiento) yield break;
         if (unidad.CeldaActual == null || destino == null) yield break;
 
-        int puntos = TurnManager.Instancia.PuntosMovimientoRestantes(unidad);
-        if (puntos <= 0) yield break;
+        int pasos = unidad.PasosDisponibles();
+        if (pasos <= 0) yield break;
 
-        HexCelda llegada = MejorCasillaHacia(unidad.CeldaActual, destino, puntos);
+        HexCelda llegada = MejorCasillaHacia(unidad, destino);
         if (llegada == null) yield break;   // quedarse quieto ya es lo mejor
 
         List<HexCelda> camino = AEstrella.BuscarCamino(unidad.CeldaActual, llegada, mapa, jugadorId,
             pesoEstructuras: unidad.pesoEstructuras, esAtaque: false,
-            pesoMovimiento: unidad.pesoMovimiento, pesoTropas: unidad.pesoTropas);
-
-        // A* puede dar un rodeo (por los pesos de influencia) mas largo que los puntos: usar el mas corto
-        if (camino == null || camino.Count < 2 || camino.Count - 1 > puntos)
-        {
-            camino = CaminoMasCorto(unidad.CeldaActual, llegada);
-        }
+            pesoMovimiento: unidad.pesoMovimiento, pesoTropas: unidad.pesoTropas,
+            maxPasos: pasos);
         if (camino == null || camino.Count < 2) yield break;
 
         if (unidad.MoverPorCamino(camino))
@@ -543,15 +544,16 @@ public class BTAIGlobal : MonoBehaviour
         }
     }
 
-    /// <summary>Casilla libre alcanzable (en pasos) que queda mas cerca del destino; null si no mejora la actual.</summary>
-    private HexCelda MejorCasillaHacia(HexCelda origen, HexCelda destino, int puntos)
+    /// <summary>Casilla alcanzable que queda mas cerca del destino; null si ninguna mejora la actual.</summary>
+    private HexCelda MejorCasillaHacia(Unidad unidad, HexCelda destino)
     {
+        HexCelda origen = unidad.CeldaActual;
         HexCelda mejor = null;
         int mejorDistancia = Distancia(origen, destino);
 
-        foreach (HexCelda c in HexGridUtils.ObtenerCasillasEnRango(origen, puntos, mapa))
+        foreach (HexCelda c in unidad.CasillasAlcanzables())
         {
-            if (c == origen || Unidad.EnCelda(c) != null) continue;
+            if (c == origen) continue;
 
             int d = Distancia(c, destino);
             // Mas cerca del destino; a igualdad, la que cuesta menos pasos
@@ -562,33 +564,6 @@ public class BTAIGlobal : MonoBehaviour
             }
         }
         return mejor;
-    }
-
-    /// <summary>Camino con menos pasos (mismas reglas que el rango de movimiento: solo evita el agua).</summary>
-    private List<HexCelda> CaminoMasCorto(HexCelda origen, HexCelda destino)
-    {
-        Dictionary<HexCelda, HexCelda> padre = new Dictionary<HexCelda, HexCelda> { { origen, null } };
-        Queue<HexCelda> frontera = new Queue<HexCelda>();
-        frontera.Enqueue(origen);
-
-        while (frontera.Count > 0)
-        {
-            HexCelda actual = frontera.Dequeue();
-            if (actual == destino) break;
-
-            foreach (HexCelda v in HexGridUtils.ObtenerVecinos(new Vector2Int(actual.q, actual.r), mapa))
-            {
-                if (v.costeMovimiento >= 999 || padre.ContainsKey(v)) continue;
-                padre[v] = actual;
-                frontera.Enqueue(v);
-            }
-        }
-
-        if (!padre.ContainsKey(destino)) return null;
-
-        List<HexCelda> camino = new List<HexCelda>();
-        for (HexCelda c = destino; c != null; c = padre[c]) camino.Insert(0, c);
-        return camino;
     }
 
     // =====================================================================
@@ -680,19 +655,32 @@ public class BTAIGlobal : MonoBehaviour
 
     private bool EsBandera(HexCelda c) => c.terreno == TipoTerreno.Bandera || c.terreno == TipoTerreno.BanderaCentral;
 
-    /// <summary>Bandera mia con mas enemigos en su zona (null si ninguna esta amenazada).</summary>
+    /// <summary>
+    /// Bandera mia con mas riesgo en su zona segun el MAPA DE INFLUENCIA de tropas (0..1).
+    /// Riesgo de la zona = el mayor riesgo entre la bandera y las casillas a radioZonaBanderas.
+    /// Devuelve null si ninguna supera umbralRiesgoBandera.
+    /// </summary>
     private HexCelda BanderaMasAmenazada()
     {
+        InfluenceMapManager influencia = InfluenceMapManager.Instancia;
+        if (influencia == null) return null;
+
         HexCelda peor = null;
-        int masEnemigos = 0;
-        foreach (HexCelda c in mapa.Values)
+        float mayorRiesgo = umbralRiesgoBandera;
+        foreach (HexCelda bandera in mapa.Values)
         {
-            if (c == null || !EsBandera(c) || c.propietario != MiPropietario()) continue;
-            int enemigos = EnemigosCerca(c, radioZonaBanderas).Count;
-            if (enemigos > masEnemigos)
+            if (bandera == null || !EsBandera(bandera) || bandera.propietario != MiPropietario()) continue;
+
+            float riesgo = 0f;
+            foreach (HexCelda c in HexGridUtils.ObtenerCasillasEnRango(bandera, radioZonaBanderas, mapa))
             {
-                masEnemigos = enemigos;
-                peor = c;
+                riesgo = Mathf.Max(riesgo, influencia.RiesgoPara(jugadorId, TipoMapaInfluencia.TropasFusionado, c));
+            }
+
+            if (riesgo > mayorRiesgo)
+            {
+                mayorRiesgo = riesgo;
+                peor = bandera;
             }
         }
         return peor;
