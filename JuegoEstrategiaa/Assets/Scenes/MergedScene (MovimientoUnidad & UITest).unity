@@ -14510,6 +14510,7 @@ MonoBehaviour:
   pausaAccionIA: 0.4
   monedasBasePorRonda: 2
   monedasPorEstructura: 2
+  hudMinimizado: 1
 --- !u!1 &1062929113
 GameObject:
   m_ObjectHideFlags: 0
