@@ -2,87 +2,130 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
-// Sistema de monedas y banderas.
-// 1. Cuando una unidad toca una celda con bandera, esa bandera queda conquistada (y se pone azul).
-// 2. Cada X segundos se cobran monedas por cada bandera conquistada.
+// Sistema de monedas, banderas y puntos.
+// 1. Cuando una unidad se queda parada en una bandera sin dueno, la conquista para su bando (y se pone azul si es nuestra).
+// 2. Al empezar cada ronda (fase de Recursos del TurnManager):
+//    - las monedas las reparte el TurnManager, segun las banderas y cuarteles que controla cada uno.
+//    - cada bandera conquistada da a su dueno sus puntos de victoria (Bandera = 1, BanderaCentral = 2).
+// 3. El primero que llega a 'puntosParaGanar' gana la partida (WinScene / LoseScene, ver ResultadoPartida).
 public class MonedasYBanderas : MonoBehaviour
 {
     public static MonedasYBanderas Instancia;
 
+    [Header("Textos de la UI")]
     [SerializeField] private TextMeshProUGUI textoMonedas;
     [SerializeField] private TextMeshProUGUI textoBanderas;
-    [SerializeField] private Sprite spriteBanderaAzul;
-    [SerializeField] private int jugadorId = 0;           // solo cuentan las unidades de este jugador
-    [SerializeField] private int monedasPorBandera = 1;
-    [SerializeField] private float segundosEntrePagos = 5f;
+    [SerializeField] private TextMeshProUGUI textoPuntosAliado;
+    [SerializeField] private TextMeshProUGUI textoPuntosEnemigo;
+
+    [Header("Banderas")]
+    [SerializeField] private Sprite spriteBanderaAzul;   // conquistada por el jugador
+    [SerializeField] private Sprite spriteBanderaRoja;   // conquistada por la IA
+
+    [Header("Victoria")]
+    [SerializeField] private int puntosParaGanar = 20;
 
     private Dictionary<int, int> monedasPorJugador = new Dictionary<int, int>();
+    private Dictionary<int, int> puntosPorJugador = new Dictionary<int, int>();
     private List<HexCelda> banderasConquistadas = new List<HexCelda>();
-    private float temporizador = 0f;
+    private bool partidaTerminada = false;
 
-    public int GetMonedas(int jugadorId) 
+    public int GetMonedas(int jugadorId)
     {
         if (!monedasPorJugador.ContainsKey(jugadorId)) monedasPorJugador[jugadorId] = 0;
         return monedasPorJugador[jugadorId];
     }
 
+    public int GetPuntos(int jugadorId)
+    {
+        if (!puntosPorJugador.ContainsKey(jugadorId)) puntosPorJugador[jugadorId] = 0;
+        return puntosPorJugador[jugadorId];
+    }
+
     private void Awake()
     {
         Instancia = this;
-        // Inicializar carteras para Jugador (0) e IA (1)
+        // Jugador (0) e IA (1) empiezan sin monedas ni puntos
         monedasPorJugador[0] = 0;
         monedasPorJugador[1] = 0;
+        puntosPorJugador[0] = 0;
+        puntosPorJugador[1] = 0;
     }
 
     private void Start()
     {
+        // Nos enteramos de cada cambio de fase para cobrar los puntos al empezar la ronda
+        if (TurnManager.Instancia != null) TurnManager.Instancia.OnFaseIniciada += AlIniciarFase;
         ActualizarTextos();
+    }
+
+    private void OnDestroy()
+    {
+        if (TurnManager.Instancia != null) TurnManager.Instancia.OnFaseIniciada -= AlIniciarFase;
     }
 
     private void Update()
     {
         ConquistarBanderas();
-
-        temporizador += Time.deltaTime;
-        if (temporizador >= segundosEntrePagos)
-        {
-            temporizador = 0f;
-            ProcesarPagos();
-            ActualizarTextos();
-        }
     }
 
-    private void ProcesarPagos()
+    // Solo nos interesa la fase de Recursos (el principio de cada ronda)
+    private void AlIniciarFase(FaseTurno fase, int jugadorActual)
     {
-        foreach (HexCelda celda in banderasConquistadas)
+        if (fase != FaseTurno.Recursos) return;
+
+        SumarPuntosDeBanderas();
+    }
+
+    // Cada bandera conquistada da sus puntos de victoria a su dueno
+    private void SumarPuntosDeBanderas()
+    {
+        foreach (HexCelda bandera in banderasConquistadas)
         {
-            // Aquí asumimos que las banderas guardan quién las conquistó.
-            // Por ahora, el script original solo manejaba jugadorId=0.
-            // Si la celda tiene un propietario, le pagamos a él.
-            int idDuenio = (celda.propietario == Propietario.Jugador) ? 0 : 1;
-            if (!monedasPorJugador.ContainsKey(idDuenio)) monedasPorJugador[idDuenio] = 0;
-            monedasPorJugador[idDuenio] += monedasPorBandera;
+            int idDuenio = (bandera.propietario == Propietario.Jugador) ? 0 : 1;
+            puntosPorJugador[idDuenio] += bandera.puntosVictoria;
+        }
+
+        ActualizarTextos();
+        ComprobarVictoria();
+    }
+
+    private void ComprobarVictoria()
+    {
+        if (partidaTerminada) return;
+
+        if (GetPuntos(0) >= puntosParaGanar)
+        {
+            partidaTerminada = true;
+            Debug.Log("<color=cyan>[Victoria] Has llegado a " + puntosParaGanar + " puntos. Has ganado!</color>");
+            ResultadoPartida.Ganar();
+        }
+        else if (GetPuntos(1) >= puntosParaGanar)
+        {
+            partidaTerminada = true;
+            Debug.Log("<color=red>[Derrota] La IA ha llegado a " + puntosParaGanar + " puntos.</color>");
+            ResultadoPartida.Perder();
         }
     }
 
-    // Si una unidad esta sobre una bandera que aun no tiene dueño, la anadimos a la lista
+    // Si una unidad se queda parada sobre una bandera que aun no tiene dueno, la conquista para su bando
     private void ConquistarBanderas()
     {
         foreach (Unidad unidad in Unidad.Todas)
         {
             HexCelda celda = unidad.CeldaActual;
             if (celda == null) continue;
+            if (unidad.EnMovimiento) continue; // si solo pasa por encima no conquista: tiene que quedarse en la bandera
 
             bool esBandera = celda.terreno == TipoTerreno.Bandera || celda.terreno == TipoTerreno.BanderaCentral;
 
             if (esBandera && celda.propietario == Propietario.Nadie)
             {
-                // Conquistar para el bando de la unidad
                 celda.propietario = (unidad.jugadorId == 0) ? Propietario.Jugador : Propietario.IA;
                 banderasConquistadas.Add(celda);
-                
+
                 if (unidad.jugadorId == 0) PonerBanderaAzul(celda);
-                else PonerBanderaRoja(celda); // Necesitaremos un sprite para la IA
+                else PonerBanderaRoja(celda);
 
                 // La bandera cambia de dueno: el mapa de influencia de estructuras tiene que saberlo ya
                 if (InfluenceMapManager.Instancia != null) InfluenceMapManager.Instancia.ActualizarTodosLosMapas();
@@ -100,15 +143,16 @@ public class MonedasYBanderas : MonoBehaviour
         dibujo.GetComponent<SpriteRenderer>().sprite = spriteBanderaAzul;
     }
 
+    // Cambia el dibujo de la bandera (hijo "SpriteBandera" de la celda) por el rojo
     private void PonerBanderaRoja(HexCelda celda)
     {
-        // Por ahora opcional si no tenemos el sprite, pero prepara el código
         Transform dibujo = celda.transform.Find("SpriteBandera");
         if (dibujo == null) return;
-        // dibujo.GetComponent<SpriteRenderer>().color = Color.red; // Fallback visual
+        dibujo.GetComponent<SpriteRenderer>().sprite = spriteBanderaRoja;
     }
 
     // Resta monedas si hay suficientes. Devuelve true si se ha podido pagar.
+    // (El TurnManager la usa con cantidad negativa para dar monedas.)
     public bool Gastar(int jugadorId, int cantidad)
     {
         int saldo = GetMonedas(jugadorId);
@@ -123,5 +167,7 @@ public class MonedasYBanderas : MonoBehaviour
     {
         if (textoMonedas != null) textoMonedas.text = GetMonedas(0).ToString();
         if (textoBanderas != null) textoBanderas.text = banderasConquistadas.FindAll(c => c.propietario == Propietario.Jugador).Count.ToString();
+        if (textoPuntosAliado != null) textoPuntosAliado.text = GetPuntos(0).ToString();
+        if (textoPuntosEnemigo != null) textoPuntosEnemigo.text = GetPuntos(1).ToString();
     }
 }
