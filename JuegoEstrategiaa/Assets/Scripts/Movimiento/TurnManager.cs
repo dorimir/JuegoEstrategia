@@ -509,9 +509,8 @@ public class TurnManager : MonoBehaviour
             {
                 u.NuevoTurno();
 
-                LimiteMovimiento limite = u.GetComponent<LimiteMovimiento>();
-                int puntos = limite != null ? limite.PuntosRestantes : u.rangoMovimientoCasillas;
-                puntosMovimientoRestantes[u] = puntos;
+                // Cada unidad empieza la fase con todos sus puntos de movimiento del turno
+                puntosMovimientoRestantes[u] = u.PuntosMovimientoPorTurno;
                 // Una unidad recien spawneada puede no tener casilla todavia:
                 // se registrara en cuanto la tenga (ActualizarSeguimientoMovimiento)
                 if (u.CeldaActual != null) ultimaCeldaRegistrada[u] = u.CeldaActual;
@@ -534,30 +533,23 @@ public class TurnManager : MonoBehaviour
 
             if (u.CeldaActual != celdaPrevia && !u.EnMovimiento)
             {
-                // La unidad completó un desplazamiento: se descuentan las casillas que de verdad
-                // recorrió (si rodeó a otras unidades, el camino es más largo que la línea recta)
-                int distancia = Mathf.Max(u.PasosUltimoMovimiento, HexGridUtils.CalcularDistanciaHex(
+                // La unidad completó un desplazamiento: se descuentan los PUNTOS que gastó
+                // (suma del coste de cada casilla en la que entró, segun su terreno y la unidad).
+                // Si se movió sin recorrer un camino (caso raro), al menos 1 punto por casilla de distancia.
+                int distancia = Mathf.Max(u.PuntosUltimoMovimiento, HexGridUtils.CalcularDistanciaHex(
                     new Vector2Int(celdaPrevia.q, celdaPrevia.r),
                     new Vector2Int(u.CeldaActual.q, u.CeldaActual.r)
                 ));
 
                 if (!puntosMovimientoRestantes.ContainsKey(u))
                 {
-                    puntosMovimientoRestantes[u] = u.rangoMovimientoCasillas;
+                    puntosMovimientoRestantes[u] = u.PuntosMovimientoPorTurno;
                 }
 
                 puntosMovimientoRestantes[u] = Mathf.Max(0, puntosMovimientoRestantes[u] - distancia);
                 ultimaCeldaRegistrada[u] = u.CeldaActual;
 
-                // Descontar en LimiteMovimiento si existe
-                LimiteMovimiento limite = u.GetComponent<LimiteMovimiento>();
-                if (limite != null)
-                {
-                    List<HexCelda> caminoDummy = new List<HexCelda> { celdaPrevia, u.CeldaActual };
-                    limite.Gastar(caminoDummy);
-                }
-
-                Debug.Log($"[Movimiento] {u.name} se desplazó {distancia} casillas. Puntos restantes: {puntosMovimientoRestantes[u]}.");
+                Debug.Log($"[Movimiento] {u.name} gastó {distancia} puntos de movimiento. Puntos restantes: {puntosMovimientoRestantes[u]}.");
 
                 // Si se agotó el movimiento, deseleccionar
                 if (puntosMovimientoRestantes[u] <= 0)
@@ -582,11 +574,11 @@ public class TurnManager : MonoBehaviour
         return true;
     }
 
-    /// <summary>Casillas que aun puede recorrer la unidad en esta fase de movimiento.</summary>
+    /// <summary>Puntos de movimiento que le quedan a la unidad en esta fase.</summary>
     public int PuntosMovimientoRestantes(Unidad u)
     {
         if (u == null) return 0;
-        return puntosMovimientoRestantes.TryGetValue(u, out int pts) ? pts : u.rangoMovimientoCasillas;
+        return puntosMovimientoRestantes.TryGetValue(u, out int pts) ? pts : u.PuntosMovimientoPorTurno;
     }
 
     // -------------------------------------------------------------

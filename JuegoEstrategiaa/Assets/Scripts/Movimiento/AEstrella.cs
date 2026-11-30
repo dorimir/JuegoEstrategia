@@ -2,19 +2,25 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// A* sobre el tablero hexagonal.
+/// A* sobre el tablero hexagonal. Planea el camino COMPLETO hasta la meta (dentro del rango de casillas
+/// si se pasa maxPasos); los puntos de movimiento no lo limitan aqui: la unidad recorre despues el tramo
+/// que pueda pagar y se para al quedarse sin puntos, como un coche sin gasolina (Unidad.TramoQuePuedeRecorrer).
 /// - Bloquean el paso: el agua (costeMovimiento >= 999) y CUALQUIER unidad (aliada o enemiga).
-/// - maxPasos: el camino nunca tiene mas casillas que esas (rango / puntos que le quedan a la unidad).
-/// - Coste de cada paso: terreno + riesgo de los mapas de influencia (0..1, sin negativos).
+/// - Coste de cada paso = puntos de movimiento que gasta la unidad en esa casilla (Unidad.CosteMovimientoEn)
+///   + riesgo de los mapas de influencia (0..1, sin negativos) multiplicado por sus pesos.
+///   Asi el camino elegido evita las zonas dominadas por el enemigo aunque gaste algo mas de puntos.
 /// </summary>
 public static class AEstrella
 {
     /// <summary>Activar solo para depurar: escribe en consola el coste de cada casilla con riesgo.</summary>
     public static bool MostrarDepuracion = false;
 
+    /// <param name="unidad">Unidad que se mueve: da el coste del terreno para ella. Si es null, se usa el coste base de la casilla.</param>
+    /// <param name="maxPasos">Maximo de casillas del camino (el rango de movimiento de la unidad). Sin limite por defecto.
+    /// Con limite, el camino mas seguro que cabe en el rango: un rodeo que no cabe no se elige.</param>
     public static List<HexCelda> BuscarCamino(HexCelda inicio, HexCelda destino, Dictionary<Vector2Int, HexCelda> mapa,
         int jugadorId = 0, float pesoEstructuras = 2f, bool esAtaque = false, float pesoMovimiento = 1f, float pesoTropas = 4f,
-        int maxPasos = int.MaxValue)
+        Unidad unidad = null, int maxPasos = int.MaxValue)
     {
         if (inicio == null || destino == null || mapa == null) return null;
         if (inicio == destino) return new List<HexCelda> { inicio };
@@ -23,7 +29,7 @@ public static class AEstrella
         bool limitado = maxPasos != int.MaxValue;
         if (limitado && Distancia(inicio, destino) > maxPasos) return null;
 
-        // Con limite de pasos, una misma casilla puede alcanzarse con distintos pasos gastados:
+        // Con limite de casillas, una misma casilla puede alcanzarse con distintas casillas recorridas:
         // se guardan por separado para no perder un camino mas corto aunque sea algo mas caro.
         List<NodoA> abierta = new List<NodoA>();
         Dictionary<(HexCelda, int), NodoA> abiertos = new Dictionary<(HexCelda, int), NodoA>();
@@ -49,12 +55,12 @@ public static class AEstrella
 
                 int pasos = actual.pasos + 1;
                 int h = Distancia(vecino, destino);
-                if (limitado && pasos + h > maxPasos) continue;  // ya no llega a tiempo
+                if (limitado && pasos + h > maxPasos) continue;   // ya no llega dentro del rango
 
                 (HexCelda, int) clave = (vecino, limitado ? pasos : 0);
                 if (cerrada.Contains(clave)) continue;
 
-                int g = actual.g + CostePaso(vecino, jugadorId, pesoEstructuras, esAtaque, pesoMovimiento, pesoTropas);
+                int g = actual.g + CostePaso(vecino, unidad, jugadorId, pesoEstructuras, esAtaque, pesoMovimiento, pesoTropas);
 
                 if (abiertos.TryGetValue(clave, out NodoA existente))
                 {
@@ -63,6 +69,7 @@ public static class AEstrella
                         existente.g = g;
                         existente.f = g + existente.h;
                         existente.padre = actual;
+                        existente.pasos = pasos;
                     }
                 }
                 else
@@ -83,24 +90,34 @@ public static class AEstrella
         return celda != null && celda.costeMovimiento < 999 && Unidad.EnCelda(celda) == null;
     }
 
-    /// <summary>Terreno + riesgo de tropas + riesgo de estructuras. Nunca menor que 1 (asi la heuristica es valida).</summary>
-    private static int CostePaso(HexCelda celda, int jugadorId, float pesoEstructuras, bool esAtaque, float pesoMovimiento, float pesoTropas)
+    /// <summary>
+    /// Puntos de movimiento de la casilla para la unidad (x pesoMovimiento) + riesgo de tropas + riesgo de estructuras.
+    /// Nunca menor que 1, asi la heuristica (distancia hexagonal) es admisible.
+    /// </summary>
+    private static int CostePaso(HexCelda celda, Unidad unidad, int jugadorId, float pesoEstructuras, bool esAtaque, float pesoMovimiento, float pesoTropas)
     {
         InfluenceMapManager influencia = InfluenceMapManager.Instancia;
 
-        float riesgoTropas = (influencia != null && pesoTropas > 0f)
-            ? influencia.RiesgoPara(jugadorId, TipoMapaInfluencia.TropasFusionado, celda) : 0f;
+        // Con unidad: su propia influencia no cuenta (va con ella y no protege el camino)
+        float riesgoTropas = 0f;
+        if (influencia != null && pesoTropas > 0f)
+        {
+            riesgoTropas = unidad != null
+                ? influencia.RiesgoTropasPara(unidad, celda)
+                : influencia.RiesgoPara(jugadorId, TipoMapaInfluencia.TropasFusionado, celda);
+        }
         float riesgoEstructuras = (!esAtaque && influencia != null && pesoEstructuras > 0f)
             ? influencia.RiesgoPara(jugadorId, TipoMapaInfluencia.EstructurasFusionado, celda) : 0f;
 
-        int costeTerreno = Mathf.RoundToInt(celda.costeMovimiento * pesoMovimiento);
+        int puntosTerreno = unidad != null ? unidad.CosteMovimientoEn(celda) : Mathf.Max(1, celda.costeMovimiento);
+        int costeTerreno = Mathf.RoundToInt(puntosTerreno * pesoMovimiento);
         int penalizacionTropas = Mathf.RoundToInt(riesgoTropas * pesoTropas);
         int penalizacionEstructuras = Mathf.RoundToInt(riesgoEstructuras * pesoEstructuras);
         int coste = Mathf.Max(1, costeTerreno + penalizacionTropas + penalizacionEstructuras);
 
         if (MostrarDepuracion && riesgoTropas > 0f)
         {
-            Debug.Log($"[AEstrella] ({celda.q}, {celda.r}) terreno={costeTerreno} riesgoTropas={riesgoTropas:0.00} " +
+            Debug.Log($"[AEstrella] ({celda.q}, {celda.r}) puntos={puntosTerreno} riesgoTropas={riesgoTropas:0.00} " +
                       $"-> +{penalizacionTropas} | estructuras +{penalizacionEstructuras} | paso={coste}");
         }
         return coste;
