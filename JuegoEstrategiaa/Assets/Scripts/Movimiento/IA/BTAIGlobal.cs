@@ -73,7 +73,7 @@ public class HojaBT : NodoBT
 }
 
 // =========================================================================
-//  BEHAVIOUR TREE GLOBAL DE LA IA  (ver Docs/BehaviorTree_corregido.png)
+//  BEHAVIOUR TREE GLOBAL DE LA IA  (ver Docs/BehaviorTree_v3.png)
 //
 //  -> Turno de la IA
 //     |-- [Siempre exito] -> Reclutar          (fase Reclutamiento)
@@ -84,6 +84,9 @@ public class HojaBT : NodoBT
 //  El arbol solo DECIDE (rellena la "pizarra"); las corrutinas EJECUTAN
 //  lo decidido (spawnear, mover) y siempre pasan de fase solas, aunque
 //  no se haya podido reclutar nada.
+//  Las distancias, casillas alcanzables y caminos salen de DIJKSTRA (DijkstraHex):
+//  puntos de movimiento reales (terreno de cada unidad) rodeando agua y unidades,
+//  no la distancia en linea recta. A* elige el camino mas seguro con el mapa de influencia.
 //  La fase de Ataque sigue usando la logica de TurnManager.
 // =========================================================================
 
@@ -124,8 +127,6 @@ public class BTAIGlobal : MonoBehaviour
     [SerializeField] private int radioZonaBanderas = 2;
     [Tooltip("Una bandera esta en peligro si el riesgo del mapa de influencia de tropas (0..1) en su zona supera este valor.")]
     [Range(0f, 1f)] [SerializeField] private float umbralRiesgoBandera = 0.5f;
-    [Tooltip("Una unidad esta 'en peligro' si tiene enemigos a esta distancia.")]
-    [SerializeField] private int radioPeligroTropas = 2;
     [Tooltip("Preferencia por robar banderas del enemigo: cuentan como si estuvieran estas casillas mas cerca (efecto doble: yo gano y el pierde).")]
     [SerializeField] private int preferenciaBanderaEnemiga = 2;
 
@@ -144,6 +145,12 @@ public class BTAIGlobal : MonoBehaviour
     private Orden orden;
     private Unidad aliadoEnPeligro;
     private readonly Dictionary<Unidad, HexCelda> destinos = new Dictionary<Unidad, HexCelda>();
+
+    // Resultados de Dijkstra, calculados una vez por fase (solo cuando el arbol los necesita)
+    private Dictionary<HexCelda, int> mapaPeligro;          // enemigos que pueden llegar a cada casilla
+    private Dictionary<HexCelda, int> mapaPeligroAtaque;    // ... o atacarla desde donde llegan
+    private readonly Dictionary<Unidad, Dictionary<HexCelda, InfoRutaHex>> rutasPorUnidad =
+        new Dictionary<Unidad, Dictionary<HexCelda, InfoRutaHex>>();
 
     private NodoBT arbolReclutar;
     private NodoBT arbolEstrategia;
@@ -173,7 +180,7 @@ public class BTAIGlobal : MonoBehaviour
 
             new SelectorBT(                                     // ? Elegir cuartel
                 new SecuenciaBT(
-                    new HojaBT(HayCuartelSinEnemigosAdyacentes),
+                    new HojaBT(HayCuartelQueNingunEnemigoAlcance),
                     new HojaBT(ElegirCuartelSinEnemigos)),
                 new HojaBT(ElegirCuartelMenosAmenazado)),
 
@@ -277,6 +284,9 @@ public class BTAIGlobal : MonoBehaviour
         orden = Orden.Ninguna;
         aliadoEnPeligro = null;
         destinos.Clear();
+        mapaPeligro = null;
+        mapaPeligroAtaque = null;
+        rutasPorUnidad.Clear();
     }
 
     // =====================================================================
@@ -299,7 +309,7 @@ public class BTAIGlobal : MonoBehaviour
         return false;
     }
 
-    private bool HayCuartelSinEnemigosAdyacentes()
+    private bool HayCuartelQueNingunEnemigoAlcance()
     {
         return BuscarCuartelSinEnemigos() != null;
     }
@@ -309,6 +319,7 @@ public class BTAIGlobal : MonoBehaviour
         return ElegirCuartel(BuscarCuartelSinEnemigos());
     }
 
+    /// <summary>"Elegir el cuartel al que pueden llegar menos enemigos" (Dijkstra, P4).</summary>
     private bool ElegirCuartelMenosAmenazado()
     {
         HexCelda mejor = null;
@@ -316,7 +327,7 @@ public class BTAIGlobal : MonoBehaviour
         foreach (HexCelda cuartel in MisCuarteles())
         {
             if (CasillasLibresJunto(cuartel).Count == 0) continue;
-            int enemigos = EnemigosAdyacentes(cuartel);
+            int enemigos = EnemigosQuePuedenLlegarAlCuartel(cuartel);
             if (enemigos < menosEnemigos)
             {
                 menosEnemigos = enemigos;
@@ -326,9 +337,10 @@ public class BTAIGlobal : MonoBehaviour
         return ElegirCuartel(mejor);
     }
 
+    /// <summary>"¿Algun enemigo puede alcanzar el cuartel elegido en su proximo turno?" (Dijkstra, P4).</summary>
     private bool CuartelElegidoTieneEnemigos()
     {
-        return cuartelElegido != null && EnemigosAdyacentes(cuartelElegido) > 0;
+        return cuartelElegido != null && EnemigosQuePuedenLlegarAlCuartel(cuartelElegido) > 0;
     }
 
     /// <summary>La mas cara (la mas fuerte) de ese tipo que se pueda pagar.</summary>
@@ -357,7 +369,10 @@ public class BTAIGlobal : MonoBehaviour
         return true;
     }
 
-    /// <summary>"Pulsar" un cuartel: se guardan sus casillas libres y la mas alejada de los enemigos.</summary>
+    /// <summary>
+    /// "Pulsar" un cuartel: se guardan sus casillas libres y se elige la mas segura (Dijkstra, P5):
+    /// la que menos enemigos pueden alcanzar y, a igualdad, la de menos riesgo en el mapa de influencia.
+    /// </summary>
     private bool ElegirCuartel(HexCelda cuartel)
     {
         if (cuartel == null) return false;
@@ -366,21 +381,34 @@ public class BTAIGlobal : MonoBehaviour
         if (casillasLibresCuartel.Count == 0) return false;
 
         cuartelElegido = cuartel;
-        celdaSpawn = casillasLibresCuartel[0];
-        foreach (HexCelda c in casillasLibresCuartel)
-        {
-            if (DistanciaAlEnemigoMasCercano(c) > DistanciaAlEnemigoMasCercano(celdaSpawn)) celdaSpawn = c;
-        }
+        HexCelda segura = DijkstraHex.ObtenerCasillaReclutamientoMasSegura(cuartel, MiPropietario(), mapa);
+        celdaSpawn = (segura != null && casillasLibresCuartel.Contains(segura)) ? segura : casillasLibresCuartel[0];
         return true;
     }
 
+    /// <summary>"¿Hay algun cuartel que ningun enemigo pueda alcanzar en su proximo turno?" (Dijkstra, P4).</summary>
     private HexCelda BuscarCuartelSinEnemigos()
     {
         foreach (HexCelda cuartel in MisCuarteles())
         {
-            if (CasillasLibresJunto(cuartel).Count > 0 && EnemigosAdyacentes(cuartel) == 0) return cuartel;
+            if (CasillasLibresJunto(cuartel).Count > 0 && EnemigosQuePuedenLlegarAlCuartel(cuartel) == 0) return cuartel;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Cuantos enemigos pueden llegar en su proximo turno al cuartel o a una casilla pegada a el
+    /// (= el valor mas alto del mapa de peligro de Dijkstra en esa zona).
+    /// </summary>
+    private int EnemigosQuePuedenLlegarAlCuartel(HexCelda cuartel)
+    {
+        Dictionary<HexCelda, int> peligro = MapaPeligro();
+        int maximo = 0;
+        foreach (HexCelda c in HexGridUtils.ObtenerCasillasEnRango(cuartel, 1, mapa))
+        {
+            if (c != null && peligro.TryGetValue(c, out int n)) maximo = Mathf.Max(maximo, n);
+        }
+        return maximo;
     }
 
     // =====================================================================
@@ -427,19 +455,25 @@ public class BTAIGlobal : MonoBehaviour
         List<Unidad> invasores = EnemigosCerca(bandera, radioZonaBanderas);
         foreach (Unidad u in MisUnidades())
         {
-            destinos[u] = invasores.Count > 0 ? MasCercana(u.CeldaActual, invasores).CeldaActual : bandera;
+            Unidad invasor = invasores.Count > 0 ? EnemigoMasCercano(u, invasores) : null;
+            destinos[u] = invasor != null ? invasor.CeldaActual : bandera;
         }
         orden = Orden.DefenderEstructuras;
         return true;
     }
 
+    /// <summary>
+    /// El aliado en peligro es el que mas enemigos pueden atacar en su proximo turno
+    /// (Dijkstra, P11 con alcance de ataque: llegan y lo tienen a tiro).
+    /// </summary>
     private bool OrdenDefenderTropas()
     {
+        Dictionary<HexCelda, int> peligro = MapaPeligroAtaque();
         aliadoEnPeligro = null;
         int masEnemigos = 0;
         foreach (Unidad u in MisUnidades())
         {
-            int enemigos = EnemigosCerca(u.CeldaActual, radioPeligroTropas).Count;
+            peligro.TryGetValue(u.CeldaActual, out int enemigos);
             if (enemigos > masEnemigos)
             {
                 masEnemigos = enemigos;
@@ -461,6 +495,10 @@ public class BTAIGlobal : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Cada unidad va a por un enemigo al que pueda llegar y atacar este mismo turno (Dijkstra, P8);
+    /// si no tiene ninguno, a por el que menos puntos le cuesta alcanzar.
+    /// </summary>
     private bool OrdenAtacar()
     {
         List<Unidad> enemigos = UnidadesEnemigas();
@@ -468,7 +506,9 @@ public class BTAIGlobal : MonoBehaviour
 
         foreach (Unidad u in MisUnidades())
         {
-            destinos[u] = MasCercana(u.CeldaActual, enemigos).CeldaActual;
+            List<Unidad> atacables = DijkstraHex.ObtenerEnemigosAtacablesEsteTurno(u, mapa);
+            Unidad objetivo = EnemigoMasCercano(u, atacables.Count > 0 ? atacables : enemigos);
+            if (objetivo != null) destinos[u] = objetivo.CeldaActual;
         }
         orden = Orden.Atacar;
         return true;
@@ -496,6 +536,7 @@ public class BTAIGlobal : MonoBehaviour
         {
             List<HexCelda> opciones = sinAsignar.Count > 0 ? sinAsignar : capturables;
             HexCelda bandera = MejorBanderaPara(u, opciones);
+            if (bandera == null) continue;   // ninguna bandera tiene camino desde esta unidad
             destinos[u] = bandera;
             sinAsignar.Remove(bandera);
         }
@@ -522,53 +563,36 @@ public class BTAIGlobal : MonoBehaviour
     // =====================================================================
 
     /// <summary>
-    /// Mueve la unidad a la casilla libre de su alcance que mas la acerca al destino.
+    /// Mueve la unidad con PUNTOS DE MOVIMIENTO:
+    /// 1. DIJKSTRA (P2): entre las casillas que puede pagar este turno (y quedarse quieta), la mejor para
+    ///    terminar: cerca del destino en puntos, segura segun el mapa de influencia, con bonus de defensa.
+    /// 2. A*: el camino mas seguro hasta esa casilla (terreno de la unidad + riesgo del mapa de influencia).
+    ///    Si ese camino seguro cuesta mas puntos de los que le quedan, avanza lo que pueda y se para.
+    ///    Si A* no deja avanzar nada, usa el camino mas barato de Dijkstra.
     /// Las unidades (aliadas y enemigas) bloquean el paso, asi que se reparten alrededor
-    /// del objetivo en vez de amontonarse, y el camino nunca supera los pasos que le quedan.
+    /// del objetivo en vez de amontonarse.
     /// </summary>
     private IEnumerator MoverHacia(Unidad unidad, HexCelda destino)
     {
         if (unidad == null || unidad.EstaMuerta || unidad.EnMovimiento) yield break;
         if (unidad.CeldaActual == null || destino == null) yield break;
+        if (unidad.PuntosDisponibles() <= 0) yield break;
 
-        int pasos = unidad.PasosDisponibles();
-        if (pasos <= 0) yield break;
+        HexCelda llegada = DijkstraHex.ObtenerMejorCasillaDestino(unidad, destino, mapa, incluirQuedarse: true);
+        if (llegada == null || llegada == unidad.CeldaActual) yield break;   // quedarse quieto ya es lo mejor
 
-        HexCelda llegada = MejorCasillaHacia(unidad, destino);
-        if (llegada == null) yield break;   // quedarse quieto ya es lo mejor
-
-        List<HexCelda> camino = AEstrella.BuscarCamino(unidad.CeldaActual, llegada, mapa, jugadorId,
-            pesoEstructuras: unidad.pesoEstructuras, esAtaque: false,
-            pesoMovimiento: unidad.pesoMovimiento, pesoTropas: unidad.pesoTropas,
-            maxPasos: pasos);
-        if (camino == null || camino.Count < 2) yield break;
+        List<HexCelda> camino = unidad.CaminoParcialHacia(llegada);
+        if (camino.Count < 2)
+        {
+            Dictionary<HexCelda, InfoRutaHex> rutas = DijkstraHex.RutasAlcanzablesTurno(unidad, mapa);
+            camino = DijkstraHex.ReconstruirCamino(unidad.CeldaActual, llegada, rutas);
+        }
+        if (camino.Count < 2) yield break;
 
         if (unidad.MoverPorCamino(camino))
         {
             while (unidad.EnMovimiento) yield return null;
         }
-    }
-
-    /// <summary>Casilla alcanzable que queda mas cerca del destino; null si ninguna mejora la actual.</summary>
-    private HexCelda MejorCasillaHacia(Unidad unidad, HexCelda destino)
-    {
-        HexCelda origen = unidad.CeldaActual;
-        HexCelda mejor = null;
-        int mejorDistancia = Distancia(origen, destino);
-
-        foreach (HexCelda c in unidad.CasillasAlcanzables())
-        {
-            if (c == origen) continue;
-
-            int d = Distancia(c, destino);
-            // Mas cerca del destino; a igualdad, la que cuesta menos pasos
-            if (d < mejorDistancia || (d == mejorDistancia && mejor != null && Distancia(origen, c) < Distancia(origen, mejor)))
-            {
-                mejorDistancia = d;
-                mejor = c;
-            }
-        }
-        return mejor;
     }
 
     // =====================================================================
@@ -643,11 +667,6 @@ public class BTAIGlobal : MonoBehaviour
         return libres;
     }
 
-    private int EnemigosAdyacentes(HexCelda celda)
-    {
-        return EnemigosCerca(celda, 1).Count;
-    }
-
     private List<Unidad> EnemigosCerca(HexCelda celda, int radio)
     {
         List<Unidad> cerca = new List<Unidad>();
@@ -706,7 +725,10 @@ public class BTAIGlobal : MonoBehaviour
         return capturables;
     }
 
-    /// <summary>La bandera mas cercana a la unidad, restando preferenciaBanderaEnemiga a las del enemigo.</summary>
+    /// <summary>
+    /// La bandera que menos PUNTOS DE MOVIMIENTO le cuesta a la unidad (Dijkstra, P9),
+    /// restando preferenciaBanderaEnemiga a las del enemigo. Las que no tienen camino no cuentan.
+    /// </summary>
     private HexCelda MejorBanderaPara(Unidad u, List<HexCelda> banderas)
     {
         Propietario enemigo = PropietarioEnemigo();
@@ -714,27 +736,56 @@ public class BTAIGlobal : MonoBehaviour
         int mejorPuntuacion = int.MaxValue;
         foreach (HexCelda b in banderas)
         {
-            int puntuacion = Distancia(u.CeldaActual, b) - (b.propietario == enemigo ? preferenciaBanderaEnemiga : 0);
+            int puntos = PuntosHasta(u, b);
+            if (puntos == int.MaxValue) continue;
+            int puntuacion = puntos - (b.propietario == enemigo ? preferenciaBanderaEnemiga : 0);
             if (puntuacion < mejorPuntuacion) { mejorPuntuacion = puntuacion; mejor = b; }
         }
         return mejor;
     }
 
-    private int DistanciaAlEnemigoMasCercano(HexCelda celda)
-    {
-        int menor = int.MaxValue;
-        foreach (Unidad e in UnidadesEnemigas()) menor = Mathf.Min(menor, Distancia(celda, e.CeldaActual));
-        return menor;
-    }
-
-    private Unidad MasCercana(HexCelda desde, List<Unidad> unidades)
+    /// <summary>El enemigo que menos puntos le cuesta alcanzar a 'u' (Dijkstra); null si ninguno tiene camino.</summary>
+    private Unidad EnemigoMasCercano(Unidad u, List<Unidad> enemigos)
     {
         Unidad mejor = null;
-        foreach (Unidad u in unidades)
+        int menosPuntos = int.MaxValue;
+        foreach (Unidad e in enemigos)
         {
-            if (mejor == null || Distancia(desde, u.CeldaActual) < Distancia(desde, mejor.CeldaActual)) mejor = u;
+            int puntos = PuntosHasta(u, e.CeldaActual);
+            if (puntos < menosPuntos) { menosPuntos = puntos; mejor = e; }
         }
         return mejor;
+    }
+
+    // ---------------- Dijkstra (con cache por fase) ----------------
+
+    /// <summary>
+    /// Puntos de movimiento que le cuesta a 'u' llegar a 'destino' rodeando agua (ignora unidades: se habran movido).
+    /// int.MaxValue si no hay camino.
+    /// </summary>
+    private int PuntosHasta(Unidad u, HexCelda destino)
+    {
+        if (u == null || u.CeldaActual == null || destino == null) return int.MaxValue;
+        if (!rutasPorUnidad.TryGetValue(u, out Dictionary<HexCelda, InfoRutaHex> rutas))
+        {
+            rutas = DijkstraHex.CalcularMapaRutas(u.CeldaActual, mapa, u, ignorarUnidades: true);
+            rutasPorUnidad[u] = rutas;
+        }
+        return rutas.TryGetValue(destino, out InfoRutaHex info) ? info.puntos : int.MaxValue;
+    }
+
+    /// <summary>Para cada casilla, cuantos enemigos pueden llegar a ella en su proximo turno (P11).</summary>
+    private Dictionary<HexCelda, int> MapaPeligro()
+    {
+        if (mapaPeligro == null) mapaPeligro = DijkstraHex.CalcularMapaPeligroEnemigo(MiPropietario(), mapa);
+        return mapaPeligro;
+    }
+
+    /// <summary>Como MapaPeligro, pero contando tambien las casillas que pueden atacar desde donde llegan.</summary>
+    private Dictionary<HexCelda, int> MapaPeligroAtaque()
+    {
+        if (mapaPeligroAtaque == null) mapaPeligroAtaque = DijkstraHex.CalcularMapaPeligroEnemigo(MiPropietario(), mapa, contarAtaque: true);
+        return mapaPeligroAtaque;
     }
 
     private static int Distancia(HexCelda a, HexCelda b)

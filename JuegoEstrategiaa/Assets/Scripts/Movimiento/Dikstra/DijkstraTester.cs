@@ -38,7 +38,7 @@ public class DijkstraTester : MonoBehaviour
 
         // P1: Casillas alcanzables
         var alcanzables = DijkstraHex.ObtenerCasillasAlcanzablesTurno(u, mapa);
-        Debug.Log($"[P1] Casillas alcanzables este turno ({u.PasosDisponibles()} pasos): {alcanzables.Count}");
+        Debug.Log($"[P1] Casillas alcanzables este turno ({u.PuntosDisponibles()} puntos): {alcanzables.Count}");
 
         // P4 y P6: Estructuras propias amenazadas
         var cuartelesPeligro = DijkstraHex.ObtenerEstructurasEnPeligro(u.propietario, TipoTerreno.Cuartel, mapa);
@@ -63,22 +63,22 @@ public class DijkstraTester : MonoBehaviour
                 banderasObjetivo.Add(c);
         }
 
-        HexCelda banderaCercana = DijkstraHex.ObtenerObjetivoMasCercano(u, banderasObjetivo, mapa, out int pasosBandera, out int turnosBandera);
+        HexCelda banderaCercana = DijkstraHex.ObtenerObjetivoMasCercano(u, banderasObjetivo, mapa, out int puntosBandera, out int turnosBandera);
         if (banderaCercana != null)
-            Debug.Log($"[P9] Bandera objetivo m·s cercana en ({banderaCercana.q}, {banderaCercana.r}): {pasosBandera} pasos ({turnosBandera} turnos).");
+            Debug.Log($"[P9] Bandera objetivo m√°s cercana en ({banderaCercana.q}, {banderaCercana.r}): {puntosBandera} puntos ({turnosBandera} turnos).");
 
         if (banderaCentral != null)
         {
-            int turnosCentral = DijkstraHex.CalcularTurnosHasta(u, banderaCentral, mapa, out int pasosCentral);
-            Debug.Log($"[P10] Bandera Central: {pasosCentral} pasos reales ({turnosCentral} turnos).");
+            int turnosCentral = DijkstraHex.CalcularTurnosHasta(u, banderaCentral, mapa, out int puntosCentral);
+            Debug.Log($"[P10] Bandera Central: {puntosCentral} puntos de movimiento ({turnosCentral} turnos).");
         }
 
-        // P2: Mejor casilla t·ctica para terminar el turno (se ilumina en blanco en el tablero)
+        // P2: Mejor casilla t√°ctica para terminar el turno (se ilumina en blanco en el tablero)
         HexCelda objetivoRef = banderaCercana != null ? banderaCercana : banderaCentral;
         HexCelda mejorCasilla = DijkstraHex.ObtenerMejorCasillaDestino(u, objetivoRef, mapa);
         if (mejorCasilla != null)
         {
-            Debug.Log($"[P2] MEJOR CASILLA T¡CTICA DESTINO: ({mejorCasilla.q}, {mejorCasilla.r}) | Terreno: {mejorCasilla.terreno} | Def: +{mejorCasilla.bonusDefensa}");
+            Debug.Log($"[P2] MEJOR CASILLA T√ÅCTICA DESTINO: ({mejorCasilla.q}, {mejorCasilla.r}) | Terreno: {mejorCasilla.terreno} | Def: +{mejorCasilla.bonusDefensa}");
             mejorCasilla.EstablecerSeleccionada(true);
         }
     }

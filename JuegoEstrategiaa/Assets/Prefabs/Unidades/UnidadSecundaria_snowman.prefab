@@ -113,13 +113,15 @@ MonoBehaviour:
   velocidad: 1
   coordenadaInicial: {x: 0, y: 0}
   rangoMovimientoCasillas: 3
-  terrenoFavorito: 0
-  terrenoPenalizado: 2
+  puntosMovimiento: 5
+  umbralRiesgoParada: 0.5
+  terrenoFavorito: 2
+  terrenoPenalizado: 1
   coste: 6
   tipoUnidad: 1
   puntosAtaque: 1
-  puntosDefensa: 1
-  influenciaTropaActual: 7
+  puntosDefensa: 2
+  influenciaTropaActual: 8
   esAtaque: 0
   alcanceAtaque: 5
   tipoAtaque: 1

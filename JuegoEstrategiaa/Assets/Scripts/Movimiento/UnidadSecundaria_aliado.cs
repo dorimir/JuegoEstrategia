@@ -111,7 +111,7 @@ public class UnidadSecundaria : Unidad
         List<HexCelda> camino = BuscarCaminoHaciaAliado(unidadAlerta, mapa);
         if (camino == null)
         {
-            Debug.Log($"{name}: no puede llegar junto a {unidadAlerta.name} (sin casilla libre o fuera de rango {rangoMovimientoCasillas}).");
+            Debug.Log($"{name}: no puede llegar junto a {unidadAlerta.name} (sin casilla libre o no le llegan los {PuntosDisponibles()} puntos de movimiento).");
             return;
         }
 
@@ -122,35 +122,28 @@ public class UnidadSecundaria : Unidad
         Debug.Log($"{name} reacciona a la campana y corre a proteger a {unidadAlerta.name}.");
     }
 
-    /// <summary>Mejor casilla libre junto al aliado que este dentro del rango de movimiento.</summary>
+    /// <summary>
+    /// Camino a la casilla libre junto al aliado que le cuesta MENOS PUNTOS, solo si la puede pagar
+    /// este turno (Dijkstra con los puntos que le quedan; las unidades bloquean el paso).
+    /// El Protector solo da la defensa si llega de verdad, asi que aqui no vale quedarse a medio camino.
+    /// </summary>
     private List<HexCelda> BuscarCaminoHaciaAliado(Unidad aliado, Dictionary<Vector2Int, HexCelda> mapa)
     {
-        HashSet<HexCelda> alcanzables = CasillasAlcanzables();   // las unidades bloquean el paso
+        Dictionary<HexCelda, InfoRutaHex> rutas = DijkstraHex.RutasAlcanzablesTurno(this, mapa);
         HashSet<HexCelda> junto = HexGridUtils.ObtenerCasillasEnRango(aliado.CeldaActual, 1, mapa);
 
-        List<HexCelda> candidatas = new List<HexCelda>();
+        HexCelda mejor = null;
         foreach (HexCelda c in junto)
         {
             if (c == null || c == aliado.CeldaActual) continue;
-            if (!alcanzables.Contains(c)) continue;
             if (casillasReservadas.Contains(c)) continue;
-            if (Unidad.EnCelda(c) != null) continue;
-            candidatas.Add(c);
+            if (!rutas.TryGetValue(c, out InfoRutaHex info)) continue;   // no le llegan los puntos
+            if (mejor == null || info.puntos < rutas[mejor].puntos) mejor = c;
         }
 
-        // Probar de la mas cercana a la mas lejana hasta encontrar un camino
-        candidatas.Sort((a, b) =>
-            Vector3.Distance(transform.position, a.transform.position)
-                .CompareTo(Vector3.Distance(transform.position, b.transform.position)));
-
-        foreach (HexCelda destino in candidatas)
-        {
-            List<HexCelda> camino = AEstrella.BuscarCamino(CeldaActual, destino, mapa, jugadorId,
-                esAtaque: esAtaque, pesoMovimiento: pesoMovimiento, pesoTropas: pesoTropas,
-                maxPasos: PasosDisponibles());
-            if (camino != null && camino.Count >= 2) return camino;
-        }
-        return null;
+        if (mejor == null) return null;
+        List<HexCelda> camino = DijkstraHex.ReconstruirCamino(CeldaActual, mejor, rutas);
+        return camino.Count >= 2 ? camino : null;
     }
 
     private void AplicarDefensa(Unidad unidadAlerta)

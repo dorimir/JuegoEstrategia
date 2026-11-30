@@ -31,9 +31,21 @@ public class Unidad : MonoBehaviour
     [SerializeField] private float velocidad = 3f;
     [SerializeField] private Vector2Int coordenadaInicial = Vector2Int.zero;
 
-    [Header("Límite de Desplazamiento")]
-    [Tooltip("Número de casillas/pasos máximos que puede recorrer por turno")]
+    [Header("Movimiento")]
+    [Tooltip("Rango de movimiento: maximo de casillas en UN desplazamiento (cada casilla = 1, sin importar el terreno). " +
+             "Se renueva en cada desplazamiento.")]
     public int rangoMovimientoCasillas = 2;
+
+    [Tooltip("Puntos de movimiento por TURNO. Entrar en cada casilla gasta su coste para esta unidad " +
+             "(ver CosteMovimientoEn). Se pueden repartir en varios desplazamientos hasta gastarlos.")]
+    [SerializeField] private int puntosMovimiento = 3;
+
+    /// <summary>Puntos de movimiento con los que empieza cada turno.</summary>
+    public int PuntosMovimientoPorTurno => puntosMovimiento;
+
+    [Tooltip("Si se queda sin puntos antes de la meta, no se para en una casilla con riesgo de tropas (0..1) " +
+             "igual o mayor que este: retrocede por el camino hasta la ultima casilla segura.")]
+    [Range(0f, 1f)] [SerializeField] private float umbralRiesgoParada = 0.5f;
 
     protected HexCelda celdaActual;
     protected bool enMovimiento;
@@ -252,11 +264,16 @@ public class Unidad : MonoBehaviour
         Seleccionada = null;
     }
 
+    /// <summary>
+    /// Resalta todos los destinos que puede elegir: las casillas dentro de su RANGO de movimiento.
+    /// Puede que no le lleguen los puntos para terminar el viaje: entonces se para donde se le acaben.
+    /// </summary>
     public void MostrarRangoMovimiento()
     {
         if (tablero == null || celdaActual == null) return;
+        if (PuntosDisponibles() <= 0) return;   // sin puntos no puede empezar ningun viaje
 
-        casillasResaltadas = CasillasAlcanzables();
+        casillasResaltadas = CasillasEnRango();
 
         foreach (HexCelda celda in casillasResaltadas)
         {
@@ -267,17 +284,137 @@ public class Unidad : MonoBehaviour
         }
     }
 
-    /// <summary>Casillas que le quedan este turno (rango que le queda; las unidades bloquean el paso).</summary>
-    public int PasosDisponibles()
+    // ---------- Puntos de movimiento ----------
+
+    /// <summary>Valor imposible de pagar: agua o casilla inexistente.</summary>
+    public const int CosteIntransitable = int.MaxValue;
+
+    /// <summary>
+    /// Puntos que gasta ESTA unidad al entrar en la casilla:
+    /// coste del terreno (minimo 1), -1 en su terreno favorito (minimo 1), +1 en su terreno penalizado.
+    /// Ejemplo: llanura 1, bosque 2, montana 3 (+1 si es su penalizado = 4).
+    /// </summary>
+    public int CosteMovimientoEn(HexCelda celda)
     {
-        return TurnManager.Instancia != null ? TurnManager.Instancia.PuntosMovimientoRestantes(this) : rangoMovimientoCasillas;
+        if (celda == null || celda.costeMovimiento >= 999) return CosteIntransitable;
+
+        int coste = Mathf.Max(1, celda.costeMovimiento);
+        if (celda.terreno == terrenoFavorito) coste = Mathf.Max(1, coste - 1);
+        else if (celda.terreno == terrenoPenalizado) coste += 1;
+        return coste;
     }
 
-    /// <summary>Casillas a las que puede llegar ahora mismo sin atravesar agua ni otras unidades.</summary>
+    /// <summary>Puntos que gasta en recorrer el camino (la casilla de salida no cuesta).</summary>
+    public int CosteCamino(List<HexCelda> camino)
+    {
+        if (camino == null) return 0;
+        int total = 0;
+        for (int i = 1; i < camino.Count; i++) total += CosteMovimientoEn(camino[i]);
+        return total;
+    }
+
+    /// <summary>Puntos de movimiento que le quedan en este turno.</summary>
+    public int PuntosDisponibles()
+    {
+        return TurnManager.Instancia != null ? TurnManager.Instancia.PuntosMovimientoRestantes(this) : puntosMovimiento;
+    }
+
+    /// <summary>
+    /// Tramo del camino que puede recorrer en ESTE desplazamiento: avanza casilla a casilla y se para
+    /// en cuanto llega a su rango de casillas o ya no puede pagar la siguiente (aunque no sea la meta).
+    /// </summary>
+    public List<HexCelda> TramoQuePuedeRecorrer(List<HexCelda> camino)
+    {
+        List<HexCelda> tramo = new List<HexCelda>();
+        if (camino == null || camino.Count == 0) return tramo;
+
+        int puntos = PuntosDisponibles();
+        tramo.Add(camino[0]);
+        for (int i = 1; i < camino.Count; i++)
+        {
+            if (i > rangoMovimientoCasillas) break;          // rango de este desplazamiento agotado
+            int coste = CosteMovimientoEn(camino[i]);
+            if (coste > puntos) break;                        // puntos del turno agotados
+            puntos -= coste;
+            tramo.Add(camino[i]);
+        }
+
+        // No puede terminar encima de otra unidad: retrocede hasta la ultima casilla libre
+        while (tramo.Count > 1 && EnCelda(tramo[tramo.Count - 1]) != null) tramo.RemoveAt(tramo.Count - 1);
+
+        // Se queda sin puntos antes de la meta: no se para en zona del enemigo
+        bool llegaALaMeta = tramo[tramo.Count - 1] == camino[camino.Count - 1];
+        if (!llegaALaMeta) RecortarHastaParadaSegura(tramo);
+        return tramo;
+    }
+
+    /// <summary>
+    /// Deja el tramo terminando en la casilla MAS LEJANA cuyo riesgo de tropas (mapa de influencia, 0..1,
+    /// sin contar su propia influencia) sea menor que umbralRiesgoParada. Si ninguna lo es,
+    /// termina en la menos peligrosa del tramo (puede ser quedarse donde esta).
+    /// </summary>
+    private void RecortarHastaParadaSegura(List<HexCelda> tramo)
+    {
+        InfluenceMapManager influencia = InfluenceMapManager.Instancia;
+        if (influencia == null || tramo.Count < 2) return;
+
+        int fin = -1;
+        for (int i = tramo.Count - 1; i >= 1; i--)
+        {
+            if (EnCelda(tramo[i]) != null) continue;
+            if (influencia.RiesgoTropasPara(this, tramo[i]) < umbralRiesgoParada) { fin = i; break; }
+        }
+
+        if (fin < 0)
+        {
+            // Todo el tramo es peligroso: la parada con menos riesgo (0 = no moverse)
+            fin = 0;
+            float menor = influencia.RiesgoTropasPara(this, tramo[0]);
+            for (int i = 1; i < tramo.Count; i++)
+            {
+                if (EnCelda(tramo[i]) != null) continue;
+                float r = influencia.RiesgoTropasPara(this, tramo[i]);
+                if (r < menor) { menor = r; fin = i; }
+            }
+        }
+
+        if (fin < tramo.Count - 1)
+        {
+            Debug.Log($"[Movimiento] {name} no llega a la meta: se para en ({tramo[fin].q}, {tramo[fin].r}) " +
+                      "para no quedarse en zona del enemigo.");
+            tramo.RemoveRange(fin + 1, tramo.Count - fin - 1);
+        }
+    }
+
+    /// <summary>
+    /// Destinos que puede ELEGIR en este desplazamiento: casillas libres a las que hay camino dentro de su
+    /// rango de casillas (sin atravesar agua ni otras unidades). No mira los puntos: el viaje puede empezar
+    /// aunque no le lleguen, y la unidad se para donde se le acaben (como un coche sin gasolina).
+    /// </summary>
+    public HashSet<HexCelda> CasillasEnRango()
+    {
+        if (tablero == null) tablero = FindFirstObjectByType<HexGridGenerator>();
+        if (tablero == null || celdaActual == null) return new HashSet<HexCelda>();
+
+        HashSet<HexCelda> destinos = new HashSet<HexCelda>();
+        var rutas = DijkstraHex.CalcularMapaRutas(celdaActual, tablero.ObtenerMapaCeldas(), this,
+            ignorarUnidades: false, bloquearTodasUnidades: true, maxPasos: rangoMovimientoCasillas);
+        foreach (HexCelda c in rutas.Keys)
+        {
+            if (c != celdaActual && EnCelda(c) == null) destinos.Add(c);
+        }
+        return destinos;
+    }
+
+    /// <summary>
+    /// Casillas donde puede TERMINAR este desplazamiento: dentro de su rango de casillas y pagables
+    /// con los puntos que le quedan (sin atravesar agua ni otras unidades). La usan la IA y la campana.
+    /// </summary>
     public HashSet<HexCelda> CasillasAlcanzables()
     {
+        if (tablero == null) tablero = FindFirstObjectByType<HexGridGenerator>();
         if (tablero == null || celdaActual == null) return new HashSet<HexCelda>();
-        return HexGridUtils.ObtenerCasillasEnRango(celdaActual, PasosDisponibles(), tablero.ObtenerMapaCeldas(), bloquearUnidades: true);
+        return new HashSet<HexCelda>(DijkstraHex.ObtenerCasillasAlcanzablesTurno(this, tablero.ObtenerMapaCeldas()));
     }
 
     /// <summary>
@@ -560,22 +697,42 @@ public class Unidad : MonoBehaviour
         // Solo se puede mover en la fase de movimiento
         if (TurnManager.Instancia != null && TurnManager.Instancia.FaseActual != FaseTurno.Movimiento) return;
         if (!EsMiTurno()) return;
-        if (destino == celdaActual) return;
+        if (destino == null || destino == celdaActual) return;
         if (EnCelda(destino) != null) return;
 
-        if (!CasillasAlcanzables().Contains(destino))
+        if (!CasillasEnRango().Contains(destino))
         {
-            Debug.LogWarning($"[Unidad] La casilla ({destino.q}, {destino.r}) está fuera del rango (le quedan {PasosDisponibles()} casillas).");
+            Debug.LogWarning($"[Unidad] ({destino.q}, {destino.r}) esta fuera del rango de {name} " +
+                             $"({rangoMovimientoCasillas} casillas por desplazamiento).");
             return;
         }
 
-        List<HexCelda> camino = AEstrella.BuscarCamino(celdaActual, destino, tablero.ObtenerMapaCeldas(), jugadorId,
-            esAtaque: esAtaque, pesoEstructuras: pesoEstructuras, pesoMovimiento: pesoMovimiento, pesoTropas: pesoTropas,
-            maxPasos: PasosDisponibles());
-        if (camino == null || camino.Count < 2) return;
+        List<HexCelda> camino = CaminoParcialHacia(destino);
+        if (camino.Count < 2)
+        {
+            Debug.LogWarning($"[Unidad] {name} no puede avanzar hacia ({destino.q}, {destino.r}): " +
+                             $"le quedan {PuntosDisponibles()} puntos o no hay camino.");
+            return;
+        }
 
         LimpiarResaltadoRango();
         MoverPorCamino(camino);
+    }
+
+    /// <summary>
+    /// A* planea el camino COMPLETO hasta la meta dentro de su rango de casillas (coste de terreno de esta
+    /// unidad + riesgo del mapa de influencia, asi rodea las zonas del enemigo) y devuelve el tramo que puede
+    /// pagar con sus puntos. Si no le llegan a la meta, empieza el viaje igual y se para donde se le acaben.
+    /// </summary>
+    public List<HexCelda> CaminoParcialHacia(HexCelda destino)
+    {
+        if (tablero == null) tablero = FindFirstObjectByType<HexGridGenerator>();
+        if (tablero == null || celdaActual == null || destino == null) return new List<HexCelda>();
+
+        List<HexCelda> camino = AEstrella.BuscarCamino(celdaActual, destino, tablero.ObtenerMapaCeldas(), jugadorId,
+            esAtaque: esAtaque, pesoEstructuras: pesoEstructuras, pesoMovimiento: pesoMovimiento, pesoTropas: pesoTropas,
+            unidad: this, maxPasos: rangoMovimientoCasillas);
+        return TramoQuePuedeRecorrer(camino);
     }
 
     public bool MoverPorCamino(List<HexCelda> camino)
@@ -586,13 +743,13 @@ public class Unidad : MonoBehaviour
         return true;
     }
 
-    /// <summary>Casillas recorridas en el ultimo desplazamiento (TurnManager las descuenta del rango).</summary>
-    public int PasosUltimoMovimiento { get; private set; }
+    /// <summary>Puntos gastados en el ultimo desplazamiento (TurnManager los descuenta).</summary>
+    public int PuntosUltimoMovimiento { get; private set; }
 
     protected IEnumerator RecorrerCamino(List<HexCelda> camino)
     {
         enMovimiento = true;
-        PasosUltimoMovimiento = camino.Count - 1;
+        PuntosUltimoMovimiento = CosteCamino(camino);
 
         foreach (HexCelda celda in camino)
         {
