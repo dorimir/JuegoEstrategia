@@ -129,7 +129,7 @@ public class Unidad : MonoBehaviour
 
     [Header("Alcance de Ataque (en casillas)")]
     [SerializeField] private int alcanceAtaque = 1;
-    [Header("Tipo de Ataque (aún sin usar en el combate)")]
+    [Header("Tipo de Ataque")]
     [SerializeField] private TipoAtaque tipoAtaque = TipoAtaque.Rectas;
 
     // --- Acceso público a los datos de combate ---
@@ -281,7 +281,7 @@ public class Unidad : MonoBehaviour
     }
 
     /// <summary>
-    /// Resalta todas las casillas a las que llega el ataque (distancia hexagonal <= alcance).
+    /// Resalta todas las casillas a las que llega el ataque según alcance y patrón de ataque de la unidad.
     /// Se puede llamar cada frame: solo recalcula si cambia la unidad o su casilla.
     /// </summary>
     public void MostrarRangoAtaque()
@@ -295,13 +295,17 @@ public class Unidad : MonoBehaviour
 
         LimpiarResaltadoRango();
 
-        foreach (HexCelda celda in tablero.ObtenerMapaCeldas().Values)
-        {
-            if (celda == null || celda == celdaActual) continue;
-            if (!EstaEnAlcance(celda)) continue;
+        casillasResaltadas = HexGridUtils.ObtenerCasillasEnRango(
+            celdaActual, alcanceAtaque, tablero.ObtenerMapaCeldas(), attacking: true, tipoAtaque: tipoAtaque
+        );
+        casillasResaltadas.Remove(celdaActual);
 
-            casillasResaltadas.Add(celda);
-            celda.EstablecerEnRango(true);
+        foreach (HexCelda celda in casillasResaltadas)
+        {
+            if (celda != null)
+            {
+                celda.EstablecerEnRango(true);
+            }
         }
 
         unidadConRangoAtaque = this;
@@ -366,16 +370,17 @@ public class Unidad : MonoBehaviour
 
     // ---------- Combate ----------
 
-    /// <summary>¿Está la casilla dentro del alcance de ataque de esta unidad?</summary>
+    /// <summary>¿Está la casilla dentro del alcance y patrón de ataque de esta unidad?</summary>
     public bool EstaEnAlcance(HexCelda destino)
     {
-        if (celdaActual == null || destino == null) return false;
+        if (celdaActual == null || destino == null || destino == celdaActual) return false;
+        if (tablero == null) tablero = FindFirstObjectByType<HexGridGenerator>();
+        if (tablero == null) return false;
 
-        int distancia = HexGridUtils.CalcularDistanciaHex(
-            new Vector2Int(celdaActual.q, celdaActual.r),
-            new Vector2Int(destino.q, destino.r)
+        HashSet<HexCelda> enRango = HexGridUtils.ObtenerCasillasEnRango(
+            celdaActual, alcanceAtaque, tablero.ObtenerMapaCeldas(), attacking: true, tipoAtaque: tipoAtaque
         );
-        return distancia >= 1 && distancia <= alcanceAtaque;
+        return enRango.Contains(destino);
     }
 
     /// <summary>Enemigo, vivo, en alcance y esta unidad aún no ha atacado este turno.</summary>

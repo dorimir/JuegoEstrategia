@@ -120,15 +120,6 @@ public class TurnManager : MonoBehaviour
             ActualizarSeguimientoMovimiento();
         }
 
-        // Si NO estamos en fase de movimiento, evitar que se mueva cualquier unidad
-        if (FaseActual != FaseTurno.Movimiento)
-        {
-            if (FaseActual == FaseTurno.Reclutamiento && Unidad.Seleccionada != null)
-            {
-                Unidad.Deseleccionar();
-            }
-        }
-
         // En fase de ataque, resaltar rango de la unidad seleccionada
         if (FaseActual == FaseTurno.Ataque && !TurnoDeIA)
         {
@@ -291,7 +282,12 @@ public class TurnManager : MonoBehaviour
     {
         procesandoFaseAutomatica = true;
         Debug.Log("<color=green>--- FASE 1: RECURSOS (AUTOMÁTICA) ---</color>");
-        Debug.Log("Otorgando recursos de casillas controladas al jugador y a la IA...");
+        Debug.Log("Otorgando recursos de casillas en la influencia del jugador y de la IA...");
+
+        if (InfluenceMapManager.Instancia != null)
+        {
+            InfluenceMapManager.Instancia.ActualizarTodosLosMapas();
+        }
 
         DistribuirRecursosACasillasControladas();
 
@@ -332,10 +328,22 @@ public class TurnManager : MonoBehaviour
             {
                 casillasContadas[duenio]++;
 
-                // Recursos naturales
-                if (celda.recurso != TipoRecurso.Ninguno)
+                // Recursos naturales (+1 del recurso de la casilla por cada casilla bajo influencia)
+                TipoRecurso rec = celda.recurso;
+                if (rec == TipoRecurso.Ninguno)
                 {
-                    SumarRecurso(duenio, celda.recurso, 1);
+                    rec = celda.terreno switch
+                    {
+                        TipoTerreno.Bosque => TipoRecurso.Madera,
+                        TipoTerreno.Montana => TipoRecurso.Oro,
+                        TipoTerreno.Llanura => TipoRecurso.Comida,
+                        _ => TipoRecurso.Ninguno
+                    };
+                }
+
+                if (rec != TipoRecurso.Ninguno)
+                {
+                    SumarRecurso(duenio, rec, 1);
                 }
 
                 // Monedas por banderas o cuarteles
@@ -343,7 +351,7 @@ public class TurnManager : MonoBehaviour
                 {
                     monedasGanadas[duenio] += monedasPorEstructura;
                 }
-                else if (celda.recurso == TipoRecurso.Oro)
+                else if (rec == TipoRecurso.Oro)
                 {
                     monedasGanadas[duenio] += 1;
                 }
@@ -361,14 +369,32 @@ public class TurnManager : MonoBehaviour
 
     private int DeterminarDuenioCelda(HexCelda celda)
     {
-        // 1. Unidad presente en la casilla
+        // 1. Influencia dominante de tropas y estructuras en la casilla
+        if (InfluenceMapManager.Instancia != null)
+        {
+            float infJugador = InfluenceMapManager.Instancia.ObtenerValor(TipoMapaInfluencia.TropasJugador, celda) +
+                               InfluenceMapManager.Instancia.ObtenerValor(TipoMapaInfluencia.EstructurasJugador, celda);
+            float infIA = InfluenceMapManager.Instancia.ObtenerValor(TipoMapaInfluencia.TropasIA, celda) +
+                          InfluenceMapManager.Instancia.ObtenerValor(TipoMapaInfluencia.EstructurasIA, celda);
+
+            if (infJugador > infIA && infJugador > 0.001f)
+            {
+                return 0; // En la influencia del jugador
+            }
+            if (infIA > infJugador && infIA > 0.001f)
+            {
+                return AsignarIACercana(celda); // En la influencia de la IA
+            }
+        }
+
+        // 2. Unidad presente en la casilla
         Unidad unidadPresente = Unidad.EnCelda(celda);
         if (unidadPresente != null)
         {
             return unidadPresente.jugadorId;
         }
 
-        // 2. Propietario de la celda
+        // 3. Propietario de la celda
         if (celda.propietario == Propietario.Jugador)
         {
             return 0; // Humano
@@ -567,9 +593,19 @@ public class TurnManager : MonoBehaviour
     // FASE 4: ATAQUE (DECISIÓN DE ATAQUE)
     // -------------------------------------------------------------
 
+    private int ultimoFrameAccionAtaque = -1;
+
     private void PrepararFaseAtaque()
     {
-        Unidad.Deseleccionar();
+        if (Unidad.Seleccionada != null && Unidad.Seleccionada.jugadorId == JugadorActual)
+        {
+            Unidad.Seleccionada.MostrarRangoAtaque();
+        }
+        else
+        {
+            Unidad.Deseleccionar();
+        }
+
         Debug.Log($"<color=red>--- FASE 4: ATAQUE (Jugador {JugadorActual + 1}) ---</color>");
         Debug.Log("Decide si atacar o no a las unidades enemigas que estén a rango de tus unidades.");
     }
@@ -583,6 +619,27 @@ public class TurnManager : MonoBehaviour
         Unidad objetivo = CombateManager.UnidadBajoRaton();
         if (objetivo == null || objetivo.jugadorId == JugadorActual) return;
 
+        AlternarAtaque(atacante, objetivo);
+    }
+
+    /// <summary>
+    /// Alterna la declaración de ataque hacia un objetivo (clic para fijar, segundo clic para cancelar).
+    /// </summary>
+    public void AlternarAtaque(Unidad atacante, Unidad objetivo)
+    {
+        if (Time.frameCount == ultimoFrameAccionAtaque) return;
+        ultimoFrameAccionAtaque = Time.frameCount;
+
+        if (atacante == null || objetivo == null) return;
+
+        // Si el jugador está en Movimiento y pulsa un enemigo en rango, pasar fluidamente a fase de Ataque
+        if (FaseActual == FaseTurno.Movimiento && atacante.PuedeAtacar(objetivo))
+        {
+            AvanzarFase();
+        }
+
+        if (FaseActual != FaseTurno.Ataque) return;
+
         if (TieneAtaqueDeclarado(atacante) && ObtenerObjetivoDeclarado(atacante) == objetivo)
         {
             // Segundo clic sobre el mismo objetivo: cancela el ataque
@@ -591,6 +648,14 @@ public class TurnManager : MonoBehaviour
         else if (atacante.PuedeAtacar(objetivo))
         {
             DeclararAtaque(atacante, objetivo);
+            if (CombateManager.Instancia != null)
+            {
+                CombateManager.Instancia.MostrarTextoFlotante(objetivo.transform.position + Vector3.up * 0.4f, "¡OBJETIVO!", new Color(1f, 0.6f, 0.1f));
+            }
+        }
+        else
+        {
+            Debug.LogWarning($"[Ataque] {atacante.name} no puede atacar a {objetivo.name} (fuera de alcance o ya atacó).");
         }
     }
 
@@ -644,7 +709,7 @@ public class TurnManager : MonoBehaviour
             if (atacante.CeldaActual == null || atacante.HaAtacado) continue;
 
             Unidad mejorObjetivo = null;
-            float mejorPuntuacion = 0f; // solo ataca si la puntuación es positiva
+            float mejorPuntuacion = -9999f;
 
             foreach (Unidad enemigo in Unidad.Todas)
             {
@@ -670,7 +735,7 @@ public class TurnManager : MonoBehaviour
                 }
             }
 
-            if (mejorObjetivo != null)
+            if (mejorObjetivo != null && (mejorPuntuacion > 0f || !CombateManager.Simular(atacante, mejorObjetivo).atacanteMuere))
             {
                 DeclararAtaque(atacante, mejorObjetivo);
             }

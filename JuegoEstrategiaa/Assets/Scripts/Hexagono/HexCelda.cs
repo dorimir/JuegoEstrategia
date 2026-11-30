@@ -159,6 +159,13 @@ public class HexCelda : MonoBehaviour
             {
                 Unidad.SeleccionarUnidad(unidadAqui);
             }
+            else if (Unidad.Seleccionada != null && Unidad.Seleccionada.jugadorId == (TurnManager.Instancia != null ? TurnManager.Instancia.JugadorActual : 0))
+            {
+                if (TurnManager.Instancia != null)
+                {
+                    TurnManager.Instancia.AlternarAtaque(Unidad.Seleccionada, unidadAqui);
+                }
+            }
             return;
         }
 
