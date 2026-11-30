@@ -243,6 +243,33 @@ public class TurnManager : MonoBehaviour
         }
     }
 
+    public void IrAFase(FaseTurno nuevaFase)
+    {
+        if (procesandoFaseAutomatica || TurnoDeIA) return;
+        if (Unidad.HayAlguienMoviendose())
+        {
+            Debug.LogWarning("[TurnManager] No se puede cambiar de fase mientras una unidad se está desplazando.");
+            return;
+        }
+        if (FaseActual == nuevaFase) return;
+
+        CambiarFase(nuevaFase);
+    }
+
+    private Rect rectAreaHUD = new Rect(10, 10, 430, 320);
+    private Rect rectHUDMinimizado = new Rect(10, 10, 320, 42);
+    [SerializeField] private bool hudMinimizado = true;
+
+    /// <summary>
+    /// Comprueba si el cursor del ratón se encuentra dentro del área del HUD de turnos.
+    /// </summary>
+    public bool ElRatonEstaSobreHUD()
+    {
+        Vector2 mouseGUI = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+        Rect actual = hudMinimizado ? rectHUDMinimizado : rectAreaHUD;
+        return actual.Contains(mouseGUI);
+    }
+
     /// <summary>
     /// Compatibilidad hacia atrás: pasar turno o avanzar fase según el contexto.
     /// </summary>
@@ -822,41 +849,42 @@ public class TurnManager : MonoBehaviour
     private void OnGUI()
     {
         // Panel Principal de Turnos y Fases
-        GUILayout.BeginArea(new Rect(10, 10, 360, 290), GUI.skin.box);
+        Rect rectActual = hudMinimizado ? rectHUDMinimizado : rectAreaHUD;
+        GUILayout.BeginArea(rectActual, GUI.skin.box);
 
+        // Cabecera con Ronda, Turno y botón para minimizar/expandir
+        GUILayout.BeginHorizontal();
         string rolTexto = TurnoDeIA ? $"<color=red>IA {JugadorActual}</color>" : "<color=cyan>Tú (Humano)</color>";
-        GUILayout.Label($"<b>Ronda {NumeroTurno}</b> | Turno: <b>Jugador {JugadorActual + 1}</b> ({rolTexto})");
+        string textoCabecera = hudMinimizado
+            ? $"<b>Ronda {NumeroTurno}</b> ({rolTexto}) | <b>{FaseActual}</b>"
+            : $"<b>Ronda {NumeroTurno}</b> | Turno: <b>Jugador {JugadorActual + 1}</b> ({rolTexto})";
 
-        // Indicador visual de la fase
-        Color colorFase = Color.white;
-        string nombreFase = "";
-        switch (FaseActual)
+        GUILayout.Label(textoCabecera);
+        if (GUILayout.Button(hudMinimizado ? "[+]" : "[-]", GUILayout.Width(34), GUILayout.Height(22)))
         {
-            case FaseTurno.Recursos:
-                colorFase = Color.green;
-                nombreFase = "1. RECURSOS (Automática)";
-                break;
-            case FaseTurno.Reclutamiento:
-                colorFase = new Color(0.4f, 0.8f, 1f);
-                nombreFase = "2. RECLUTAMIENTO";
-                break;
-            case FaseTurno.Movimiento:
-                colorFase = Color.yellow;
-                nombreFase = "3. MOVIMIENTO";
-                break;
-            case FaseTurno.Ataque:
-                colorFase = new Color(1f, 0.4f, 0.4f);
-                nombreFase = "4. ATAQUE (Decisión)";
-                break;
-            case FaseTurno.ResolucionCombate:
-                colorFase = new Color(1f, 0.6f, 0.1f);
-                nombreFase = "5. RESOLUCIÓN DE COMBATE (Automática)";
-                break;
+            hudMinimizado = !hudMinimizado;
+        }
+        GUILayout.EndHorizontal();
+
+        if (hudMinimizado)
+        {
+            GUILayout.EndArea();
+            return;
         }
 
-        GUI.color = colorFase;
-        GUILayout.Label($"<b>Fase: {nombreFase}</b>");
-        GUI.color = Color.white;
+        GUILayout.Space(2);
+
+        // Casillas Clicables de las Fases del Turno
+        GUILayout.Label("<b>Fases del Turno (clic en una casilla para ir a ella):</b>");
+        GUILayout.BeginHorizontal();
+        DibujarCasillaFase("Recursos", FaseTurno.Recursos, new Color(0.4f, 0.9f, 0.4f), esAutomatica: true);
+        DibujarCasillaFase("Reclutar", FaseTurno.Reclutamiento, new Color(0.4f, 0.8f, 1f));
+        DibujarCasillaFase("Mover", FaseTurno.Movimiento, Color.yellow);
+        DibujarCasillaFase("Atacar", FaseTurno.Ataque, new Color(1f, 0.45f, 0.45f));
+        DibujarCasillaFase("Resolver", FaseTurno.ResolucionCombate, new Color(1f, 0.65f, 0.2f));
+        GUILayout.EndHorizontal();
+
+        GUILayout.Space(4);
 
         // Recursos del jugador
         int monedas = ObtenerMonedas(JugadorActual);
@@ -865,7 +893,7 @@ public class TurnManager : MonoBehaviour
         int comida = ObtenerRecurso(JugadorActual, TipoRecurso.Comida);
         GUILayout.Label($"💰 Monedas: {monedas} | 🌲 Madera: {madera} | ⛏️ Oro: {oro} | 🍞 Comida: {comida}");
 
-        GUILayout.Space(6);
+        GUILayout.Space(4);
 
         // Instrucciones según la fase activa
         switch (FaseActual)
@@ -883,12 +911,12 @@ public class TurnManager : MonoBehaviour
                 if (Unidad.Seleccionada != null && Unidad.Seleccionada.jugadorId == JugadorActual)
                 {
                     int pts = puntosMovimientoRestantes.ContainsKey(Unidad.Seleccionada) ? puntosMovimientoRestantes[Unidad.Seleccionada] : 0;
-                    GUILayout.Label($"Unidad: <b>{Unidad.Seleccionada.name}</b> (Movimiento: {pts})");
+                    GUILayout.Label($"Unidad: <b>{Unidad.Seleccionada.name}</b> (Movimiento restante: {pts})");
                 }
                 break;
 
             case FaseTurno.Ataque:
-                GUILayout.Label("<i>Selecciona tu unidad y haz clic en un enemigo marcado en rojo. Clic otra vez = cancelar.</i>");
+                GUILayout.Label("<i>Selecciona tu unidad y haz clic en un enemigo para marcar objetivo.</i>");
                 DibujarSeccionAtaqueGUI();
                 break;
 
@@ -897,7 +925,7 @@ public class TurnManager : MonoBehaviour
                 break;
         }
 
-        GUILayout.Space(6);
+        GUILayout.Space(4);
 
         // Botón de avanzar fase
         GUI.enabled = !TurnoDeIA && !procesandoFaseAutomatica;
@@ -909,13 +937,46 @@ public class TurnManager : MonoBehaviour
             _ => "Siguiente Fase (Espacio)"
         };
 
-        if (GUILayout.Button(textoBoton, GUILayout.Height(32)))
+        if (GUILayout.Button(textoBoton, GUILayout.Height(30)))
         {
             AvanzarFase();
         }
         GUI.enabled = true;
 
         GUILayout.EndArea();
+    }
+
+    private void DibujarCasillaFase(string nombre, FaseTurno fase, Color colorFase, bool esAutomatica = false)
+    {
+        bool esActiva = (FaseActual == fase);
+        Color colorOriginalGUI = GUI.color;
+
+        if (esActiva)
+        {
+            GUI.color = colorFase;
+        }
+        else
+        {
+            GUI.color = new Color(0.7f, 0.7f, 0.7f, 0.75f);
+        }
+
+        string etiqueta = esActiva ? $"<b>▶{nombre}</b>" : nombre;
+
+        GUI.enabled = !TurnoDeIA && !procesandoFaseAutomatica;
+        if (GUILayout.Button(etiqueta, GUILayout.Height(32)))
+        {
+            if (fase == FaseTurno.Recursos)
+            {
+                Debug.Log("[TurnManager] La fase de Recursos se ejecuta automáticamente al comenzar cada ronda.");
+            }
+            else
+            {
+                IrAFase(fase);
+            }
+        }
+        GUI.enabled = true;
+
+        GUI.color = colorOriginalGUI;
     }
 
     private void DibujarSeccionAtaqueGUI()

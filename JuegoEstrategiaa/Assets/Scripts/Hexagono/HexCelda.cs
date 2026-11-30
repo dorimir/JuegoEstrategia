@@ -146,6 +146,7 @@ public class HexCelda : MonoBehaviour
     private void OnMouseDown()
     {
         if (TurnManager.Instancia != null && TurnManager.Instancia.TurnoDeIA) return;
+        if (TurnManager.Instancia != null && TurnManager.Instancia.ElRatonEstaSobreHUD()) return;
 
         if (SelectionManager.Instancia != null)
         {
