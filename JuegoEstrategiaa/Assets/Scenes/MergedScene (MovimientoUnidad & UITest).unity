@@ -11284,6 +11284,7 @@ GameObject:
   - component: {fileID: 911157921}
   - component: {fileID: 911157920}
   - component: {fileID: 911157923}
+  - component: {fileID: 911157924}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -11409,6 +11410,27 @@ MonoBehaviour:
     m_VarianceClampScale: 0.9
     m_ContrastAdaptiveSharpening: 0
   m_Version: 2
+--- !u!114 &911157924
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 911157919}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6f14788b4c59bb943a085dded2f706b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CamaraControl
+  velocidadZoom: 4
+  suavizadoZoom: 12
+  zoomMinimo: 3
+  zoomMaximo: 18
+  umbralArrastre: 6
+  suavizadoMovimiento: 15
+  usarLimites: 1
+  limiteMin: {x: -20, y: -20}
+  limiteMax: {x: 20, y: 20}
 --- !u!1 &914489458
 GameObject:
   m_ObjectHideFlags: 0
@@ -15038,10 +15060,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Monedas
   textoMonedas: {fileID: 2006090361}
   textoBanderas: {fileID: 1899902727}
+  textoPuntosAliado: {fileID: 0}
+  textoPuntosEnemigo: {fileID: 0}
   spriteBanderaAzul: {fileID: -1417361314930368456, guid: b5112dd8e25f05a408cb22c6330a692d, type: 3}
-  jugadorId: 0
-  monedasPorBandera: 1
-  segundosEntrePagos: 5
+  spriteBanderaRoja: {fileID: 0}
+  puntosParaGanar: 20
 --- !u!114 &1102879145
 MonoBehaviour:
   m_ObjectHideFlags: 0
