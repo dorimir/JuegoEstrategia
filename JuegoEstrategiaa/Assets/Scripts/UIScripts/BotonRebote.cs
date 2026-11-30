@@ -23,6 +23,7 @@ public class BotonRebote : MonoBehaviour, IPointerEnterHandler, IPointerExitHand
     // Si el objeto se desactiva a medio rebote, lo dejamos en su tamano normal
     private void OnDisable()
     {
+        StopAllCoroutines();
         transform.localScale = escalaOriginal;
         escalaActual = 1f;
     }
@@ -46,6 +47,8 @@ public class BotonRebote : MonoBehaviour, IPointerEnterHandler, IPointerExitHand
 
     private void Rebotar(float destino)
     {
+        if (!isActiveAndEnabled) return;
+
         StopAllCoroutines();
         StartCoroutine(AnimarEscala(escalaActual, destino));
     }
