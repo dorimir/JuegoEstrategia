@@ -113,6 +113,7 @@ public class Unidad : MonoBehaviour
     // Se llama al cambiar valores en el Inspector: así el campo nunca se queda en 0
     protected virtual void OnValidate()
     {
+        jugadorId = (propietario == Propietario.Jugador) ? 0 : 1;
         RecalcularInfluencia();
     }
 
@@ -136,6 +137,7 @@ public class Unidad : MonoBehaviour
     public int AlcanceAtaque => alcanceAtaque;
     public TipoAtaque TipoAtaqueUnidad => tipoAtaque;
     public TipoTerreno TerrenoFavorito => terrenoFavorito;
+    public TipoTerreno TerrenoPenalizado => terrenoPenalizado;
 
     /// <summary>Fuerza real ahora mismo (incluye bono de terreno favorito).</summary>
     public int AtaqueEfectivo => CombateManager.CalcularAtaque(this);
