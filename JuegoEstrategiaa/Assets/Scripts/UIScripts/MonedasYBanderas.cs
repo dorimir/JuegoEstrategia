@@ -3,7 +3,8 @@ using TMPro;
 using UnityEngine;
 
 // Sistema de monedas y banderas.
-// 1. Cuando una unidad toca una celda con bandera, esa bandera queda conquistada (y se pone azul).
+// 1. Cuando una unidad toca una celda con bandera que no es de su bando (sin dueño o del enemigo),
+//    esa bandera pasa a ser suya (azul para el jugador, roja para la IA).
 // 2. Cada X segundos se cobran monedas por cada bandera conquistada.
 public class MonedasYBanderas : MonoBehaviour
 {
@@ -12,12 +13,15 @@ public class MonedasYBanderas : MonoBehaviour
     [SerializeField] private TextMeshProUGUI textoMonedas;
     [SerializeField] private TextMeshProUGUI textoBanderas;
     [SerializeField] private Sprite spriteBanderaAzul;
+    [Tooltip("Opcional. Si esta vacio, la bandera de la IA se ve con el dibujo original tintado de rojo")]
+    [SerializeField] private Sprite spriteBanderaRoja;
     [SerializeField] private int jugadorId = 0;           // solo cuentan las unidades de este jugador
     [SerializeField] private int monedasPorBandera = 1;
     [SerializeField] private float segundosEntrePagos = 5f;
 
     private Dictionary<int, int> monedasPorJugador = new Dictionary<int, int>();
     private List<HexCelda> banderasConquistadas = new List<HexCelda>();
+    private Dictionary<HexCelda, Sprite> spritesOriginales = new Dictionary<HexCelda, Sprite>();
     private float temporizador = 0f;
 
     public int GetMonedas(int jugadorId) 
@@ -65,7 +69,8 @@ public class MonedasYBanderas : MonoBehaviour
         }
     }
 
-    // Si una unidad esta sobre una bandera que aun no tiene dueño, la anadimos a la lista
+    // Si una unidad esta sobre una bandera que no es de su bando (sin dueño o del enemigo), la conquista.
+    // Regla acordada: tambien se pueden robar las banderas del enemigo.
     private void ConquistarBanderas()
     {
         foreach (Unidad unidad in Unidad.Todas)
@@ -74,15 +79,16 @@ public class MonedasYBanderas : MonoBehaviour
             if (celda == null) continue;
 
             bool esBandera = celda.terreno == TipoTerreno.Bandera || celda.terreno == TipoTerreno.BanderaCentral;
+            Propietario bandoUnidad = (unidad.jugadorId == 0) ? Propietario.Jugador : Propietario.IA;
 
-            if (esBandera && celda.propietario == Propietario.Nadie)
+            if (esBandera && celda.propietario != bandoUnidad)
             {
-                // Conquistar para el bando de la unidad
-                celda.propietario = (unidad.jugadorId == 0) ? Propietario.Jugador : Propietario.IA;
-                banderasConquistadas.Add(celda);
-                
+                // Conquistar (o robar) para el bando de la unidad
+                celda.propietario = bandoUnidad;
+                if (!banderasConquistadas.Contains(celda)) banderasConquistadas.Add(celda);   // la misma bandera solo se cuenta una vez
+
                 if (unidad.jugadorId == 0) PonerBanderaAzul(celda);
-                else PonerBanderaRoja(celda); // Necesitaremos un sprite para la IA
+                else PonerBanderaRoja(celda);
 
                 // La bandera cambia de dueno: el mapa de influencia de estructuras tiene que saberlo ya
                 if (InfluenceMapManager.Instancia != null) InfluenceMapManager.Instancia.ActualizarTodosLosMapas();
@@ -95,17 +101,38 @@ public class MonedasYBanderas : MonoBehaviour
     // Cambia el dibujo de la bandera (hijo "SpriteBandera" de la celda) por el azul
     private void PonerBanderaAzul(HexCelda celda)
     {
-        Transform dibujo = celda.transform.Find("SpriteBandera");
+        SpriteRenderer dibujo = DibujoBandera(celda);
         if (dibujo == null) return;
-        dibujo.GetComponent<SpriteRenderer>().sprite = spriteBanderaAzul;
+        if (spriteBanderaAzul != null) dibujo.sprite = spriteBanderaAzul;
+        dibujo.color = Color.white;   // quitar el tinte rojo si antes era de la IA
     }
 
+    // Bandera de la IA: usa el sprite rojo si esta asignado; si no, el dibujo original tintado de rojo
     private void PonerBanderaRoja(HexCelda celda)
     {
-        // Por ahora opcional si no tenemos el sprite, pero prepara el código
-        Transform dibujo = celda.transform.Find("SpriteBandera");
+        SpriteRenderer dibujo = DibujoBandera(celda);
         if (dibujo == null) return;
-        // dibujo.GetComponent<SpriteRenderer>().color = Color.red; // Fallback visual
+
+        if (spriteBanderaRoja != null)
+        {
+            dibujo.sprite = spriteBanderaRoja;
+            dibujo.color = Color.white;
+        }
+        else
+        {
+            if (spritesOriginales.TryGetValue(celda, out Sprite original)) dibujo.sprite = original;
+            dibujo.color = Color.red;
+        }
+    }
+
+    private SpriteRenderer DibujoBandera(HexCelda celda)
+    {
+        Transform hijo = celda.transform.Find("SpriteBandera");
+        if (hijo == null) return null;
+        SpriteRenderer dibujo = hijo.GetComponent<SpriteRenderer>();
+        // Guardar el sprite original la primera vez (para poder volver a el si la IA la roba)
+        if (dibujo != null && !spritesOriginales.ContainsKey(celda)) spritesOriginales[celda] = dibujo.sprite;
+        return dibujo;
     }
 
     // Resta monedas si hay suficientes. Devuelve true si se ha podido pagar.

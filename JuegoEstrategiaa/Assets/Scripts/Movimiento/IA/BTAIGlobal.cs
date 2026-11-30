@@ -126,6 +126,8 @@ public class BTAIGlobal : MonoBehaviour
     [Range(0f, 1f)] [SerializeField] private float umbralRiesgoBandera = 0.5f;
     [Tooltip("Una unidad esta 'en peligro' si tiene enemigos a esta distancia.")]
     [SerializeField] private int radioPeligroTropas = 2;
+    [Tooltip("Preferencia por robar banderas del enemigo: cuentan como si estuvieran estas casillas mas cerca (efecto doble: yo gano y el pierde).")]
+    [SerializeField] private int preferenciaBanderaEnemiga = 2;
 
     [Header("Tiempos (segundos)")]
     [SerializeField] private float pausaAccion = 0.5f;
@@ -474,23 +476,26 @@ public class BTAIGlobal : MonoBehaviour
 
     private bool HayBanderasParaCapturar()
     {
-        return BanderasLibres().Count > 0;
+        return BanderasCapturables().Count > 0;
     }
 
-    /// <summary>Cada bandera libre la va a buscar una unidad distinta (primero las mas rapidas).</summary>
+    /// <summary>
+    /// Cada bandera capturable la va a buscar una unidad distinta (primero las mas rapidas).
+    /// Las del enemigo se prefieren: robarlas vale doble.
+    /// </summary>
     private bool OrdenCapturarBanderas()
     {
-        List<HexCelda> libres = BanderasLibres();
-        if (libres.Count == 0) return false;
+        List<HexCelda> capturables = BanderasCapturables();
+        if (capturables.Count == 0) return false;
 
         List<Unidad> unidades = MisUnidades();
         unidades.Sort((a, b) => b.rangoMovimientoCasillas.CompareTo(a.rangoMovimientoCasillas));
 
-        List<HexCelda> sinAsignar = new List<HexCelda>(libres);
+        List<HexCelda> sinAsignar = new List<HexCelda>(capturables);
         foreach (Unidad u in unidades)
         {
-            List<HexCelda> opciones = sinAsignar.Count > 0 ? sinAsignar : libres;
-            HexCelda bandera = CeldaMasCercana(u.CeldaActual, opciones);
+            List<HexCelda> opciones = sinAsignar.Count > 0 ? sinAsignar : capturables;
+            HexCelda bandera = MejorBanderaPara(u, opciones);
             destinos[u] = bandera;
             sinAsignar.Remove(bandera);
         }
@@ -686,15 +691,33 @@ public class BTAIGlobal : MonoBehaviour
         return peor;
     }
 
-    /// <summary>Banderas sin dueno y sin nadie encima (MonedasYBanderas solo conquista las de nadie).</summary>
-    private List<HexCelda> BanderasLibres()
+    /// <summary>
+    /// Banderas que no son mias (sin dueno o del enemigo) y sin nadie encima.
+    /// Si un enemigo esta sobre su bandera hay que derrotarlo antes (las unidades bloquean la casilla).
+    /// </summary>
+    private List<HexCelda> BanderasCapturables()
     {
-        List<HexCelda> libres = new List<HexCelda>();
+        Propietario mio = MiPropietario();
+        List<HexCelda> capturables = new List<HexCelda>();
         foreach (HexCelda c in mapa.Values)
         {
-            if (c != null && EsBandera(c) && c.propietario == Propietario.Nadie && Unidad.EnCelda(c) == null) libres.Add(c);
+            if (c != null && EsBandera(c) && c.propietario != mio && Unidad.EnCelda(c) == null) capturables.Add(c);
         }
-        return libres;
+        return capturables;
+    }
+
+    /// <summary>La bandera mas cercana a la unidad, restando preferenciaBanderaEnemiga a las del enemigo.</summary>
+    private HexCelda MejorBanderaPara(Unidad u, List<HexCelda> banderas)
+    {
+        Propietario enemigo = PropietarioEnemigo();
+        HexCelda mejor = null;
+        int mejorPuntuacion = int.MaxValue;
+        foreach (HexCelda b in banderas)
+        {
+            int puntuacion = Distancia(u.CeldaActual, b) - (b.propietario == enemigo ? preferenciaBanderaEnemiga : 0);
+            if (puntuacion < mejorPuntuacion) { mejorPuntuacion = puntuacion; mejor = b; }
+        }
+        return mejor;
     }
 
     private int DistanciaAlEnemigoMasCercano(HexCelda celda)
@@ -710,16 +733,6 @@ public class BTAIGlobal : MonoBehaviour
         foreach (Unidad u in unidades)
         {
             if (mejor == null || Distancia(desde, u.CeldaActual) < Distancia(desde, mejor.CeldaActual)) mejor = u;
-        }
-        return mejor;
-    }
-
-    private HexCelda CeldaMasCercana(HexCelda desde, List<HexCelda> celdas)
-    {
-        HexCelda mejor = null;
-        foreach (HexCelda c in celdas)
-        {
-            if (mejor == null || Distancia(desde, c) < Distancia(desde, mejor)) mejor = c;
         }
         return mejor;
     }
