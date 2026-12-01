@@ -214,6 +214,7 @@ public static class DijkstraHex
         foreach (var kvp in rutas)
         {
             if (kvp.Key == unidad.CeldaActual) continue;
+            if (kvp.Key.terreno == TipoTerreno.Cuartel) continue;   // se puede pasar por encima, no terminar
             if (Unidad.EnCelda(kvp.Key) == null) validas[kvp.Key] = kvp.Value;
         }
         return validas;
@@ -326,11 +327,11 @@ public static class DijkstraHex
                 amenazadas.Add(kvp.Key);
 
                 // Desde una casilla donde puede quedarse, también amenaza lo que tenga a tiro
-                // (misma regla que Unidad.EstaEnAlcance: distancia hexagonal, el agua no tapa)
+                // (misma regla que Unidad.EstaEnAlcance: alcance y patrón de ataque)
                 if (contarAtaque && !kvp.Value.ocupada)
                 {
-                    foreach (HexCelda c in mapaCeldas.Values)
-                        if (c != null && Distancia(kvp.Key, c) <= u.AlcanceAtaque) amenazadas.Add(c);
+                    amenazadas.UnionWith(HexGridUtils.ObtenerCasillasEnRango(
+                        kvp.Key, u.AlcanceAtaque, mapaCeldas, attacking: true, tipoAtaque: u.TipoAtaqueUnidad));
                 }
             }
 
@@ -441,7 +442,7 @@ public static class DijkstraHex
 
     /// <summary>
     /// P8: Enemigos a los que esta unidad puede llegar y atacar en este mismo turno
-    /// (moviéndose a una casilla alcanzable con sus puntos desde la cual el enemigo quede dentro de su AlcanceAtaque).
+    /// (moviéndose a una casilla alcanzable con sus puntos desde la cual el enemigo quede dentro de su alcance y patrón de ataque).
     /// </summary>
     public static List<Unidad> ObtenerEnemigosAtacablesEsteTurno(Unidad atacante, Dictionary<Vector2Int, HexCelda> mapaCeldas)
     {
@@ -459,8 +460,7 @@ public static class DijkstraHex
 
             foreach (HexCelda pos in posicionesPosibles)
             {
-                int dist = Distancia(pos, enemigo.CeldaActual);
-                if (dist >= 1 && dist <= atacante.AlcanceAtaque)
+                if (AlcanzaDesde(atacante, pos, enemigo.CeldaActual, mapaCeldas))
                 {
                     atacables.Add(enemigo);
                     break;
@@ -468,6 +468,47 @@ public static class DijkstraHex
             }
         }
         return atacables;
+    }
+
+    /// <summary>¿Alcanzaría 'u' la casilla 'objetivo' si estuviera en 'desde'? (misma regla que Unidad.EstaEnAlcance)</summary>
+    public static bool AlcanzaDesde(Unidad u, HexCelda desde, HexCelda objetivo, Dictionary<Vector2Int, HexCelda> mapaCeldas)
+    {
+        if (u == null || desde == null || objetivo == null || desde == objetivo) return false;
+        return HexGridUtils.ObtenerCasillasEnRango(
+            desde, u.AlcanceAtaque, mapaCeldas, attacking: true, tipoAtaque: u.TipoAtaqueUnidad).Contains(objetivo);
+    }
+
+    /// <summary>
+    /// La mejor casilla alcanzable este turno (o la actual) desde la que atacar a 'objetivo':
+    /// buena defensa, poco riesgo, terreno favorito y sin alejarse de más. null si no puede atacarlo este turno.
+    /// </summary>
+    public static HexCelda ObtenerCasillaDeAtaque(Unidad atacante, Unidad objetivo, Dictionary<Vector2Int, HexCelda> mapaCeldas)
+    {
+        if (atacante == null || atacante.CeldaActual == null || objetivo == null || objetivo.CeldaActual == null) return null;
+
+        List<HexCelda> candidatas = ObtenerCasillasAlcanzablesTurno(atacante, mapaCeldas);
+        candidatas.Add(atacante.CeldaActual);
+
+        InfluenceMapManager influencia = InfluenceMapManager.Instancia;
+        HexCelda mejor = null;
+        float mejorPuntuacion = float.MinValue;
+
+        foreach (HexCelda c in candidatas)
+        {
+            if (!AlcanzaDesde(atacante, c, objetivo.CeldaActual, mapaCeldas)) continue;
+
+            float puntuacion = c.bonusDefensa * 1.5f - 0.1f * Distancia(c, atacante.CeldaActual);
+            if (c.terreno == atacante.TerrenoFavorito) puntuacion += 1.5f;
+            else if (c.terreno == atacante.TerrenoPenalizado) puntuacion -= 1.5f;
+            if (influencia != null) puntuacion -= influencia.RiesgoTropasPara(atacante, c) * 4f;
+
+            if (puntuacion > mejorPuntuacion)
+            {
+                mejorPuntuacion = puntuacion;
+                mejor = c;
+            }
+        }
+        return mejor;
     }
 
     /// <summary>

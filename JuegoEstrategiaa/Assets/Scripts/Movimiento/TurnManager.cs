@@ -45,7 +45,6 @@ public class TurnManager : MonoBehaviour
 
     [Header("Tiempos de Fases")]
     [SerializeField] private float pausaFaseAutomatica = 0.8f;
-    [SerializeField] private float pausaAccionIA = 0.4f;
 
     [Header("Economía y Recursos")]
     [SerializeField] private int monedasBasePorRonda = 2;
@@ -189,7 +188,7 @@ public class TurnManager : MonoBehaviour
                 PrepararFaseMovimiento();
                 if (TurnoDeIA)
                 {
-                    // Behaviour Tree global: elige una orden, mueve y pasa solo a Ataque
+                    // Behaviour Tree global: encola ordenes, las ejecuta y pasa solo a Ataque
                     corrutinaFaseActiva = StartCoroutine(BTAIGlobal.Instancia.TurnoMovimiento(JugadorActual));
                 }
                 break;
@@ -198,7 +197,8 @@ public class TurnManager : MonoBehaviour
                 PrepararFaseAtaque();
                 if (TurnoDeIA)
                 {
-                    corrutinaFaseActiva = StartCoroutine(RutinaAtaqueIA());
+                    // Behaviour Tree global: decide los ataques y pasa solo a la resolucion
+                    corrutinaFaseActiva = StartCoroutine(BTAIGlobal.Instancia.TurnoAtaque(JugadorActual));
                 }
                 break;
 
@@ -716,75 +716,6 @@ public class TurnManager : MonoBehaviour
     {
         var decl = ataquesDeclarados.Find(d => d.Atacante == atacante);
         return decl != null ? decl.Objetivo : null;
-    }
-
-    private IEnumerator RutinaAtaqueIA()
-    {
-        // Q-Learning activo: se declaran los ataques que decidio la cola de ordenes (QLearningIA pasa de fase solo)
-        if (QLearningIA.Instancia.Activa)
-        {
-            yield return QLearningIA.Instancia.TurnoAtaque(JugadorActual);
-            yield break;
-        }
-
-        yield return new WaitForSeconds(pausaAccionIA);
-
-        foreach (Unidad atacante in new List<Unidad>(Unidad.Todas))
-        {
-            if (atacante == null || atacante.EstaMuerta || atacante.jugadorId != JugadorActual) continue;
-            if (atacante.CeldaActual == null || atacante.HaAtacado) continue;
-
-            Unidad mejorObjetivo = null;
-            float mejorPuntuacion = -9999f;
-
-            foreach (Unidad enemigo in Unidad.Todas)
-            {
-                if (!atacante.PuedeAtacar(enemigo)) continue;
-
-                int danioPlaneado = DanioPlaneadoSobre(enemigo, atacante);
-
-                // Si los aliados ya lo van a matar, atacar más es desperdiciar el ataque
-                if (enemigo.DanioMarcado + danioPlaneado >= CombateManager.CalcularResistencia(enemigo)) continue;
-
-                ResultadoCombate r = CombateManager.Simular(atacante, enemigo, danioPlaneado, 0);
-
-                float valorEnemigo = CombateManager.CalcularAtaque(enemigo) + CombateManager.CalcularResistencia(enemigo);
-                float valorPropio = CombateManager.CalcularAtaque(atacante) + CombateManager.CalcularResistencia(atacante);
-
-                float puntuacion = r.defensorMuere ? valorEnemigo * 2f : r.ataqueAtacante * 0.5f;
-                puntuacion -= r.atacanteMuere ? valorPropio * 2f : r.ataqueDefensor * 0.5f;
-
-                if (puntuacion > mejorPuntuacion)
-                {
-                    mejorPuntuacion = puntuacion;
-                    mejorObjetivo = enemigo;
-                }
-            }
-
-            if (mejorObjetivo != null && (mejorPuntuacion > 0f || !CombateManager.Simular(atacante, mejorObjetivo).atacanteMuere))
-            {
-                DeclararAtaque(atacante, mejorObjetivo);
-            }
-        }
-
-        yield return new WaitForSeconds(pausaAccionIA);
-
-        // Avanzar a resolución automática de combates
-        AvanzarFase();
-    }
-
-    /// <summary>Daño que otros atacantes ya han declarado contra este objetivo (para concentrar fuego).</summary>
-    private int DanioPlaneadoSobre(Unidad objetivo, Unidad excepto)
-    {
-        int total = 0;
-        foreach (DeclaracionAtaque d in ataquesDeclarados)
-        {
-            if (d.Objetivo == objetivo && d.Atacante != excepto)
-            {
-                total += CombateManager.CalcularAtaque(d.Atacante);
-            }
-        }
-        return total;
     }
 
     // -------------------------------------------------------------

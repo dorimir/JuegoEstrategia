@@ -110,20 +110,20 @@ MonoBehaviour:
   pesoTropas: 7
   pesoEstructuras: 2
   tablero: {fileID: 0}
-  velocidad: 1
+  velocidad: 2
   coordenadaInicial: {x: 0, y: 0}
-  rangoMovimientoCasillas: 3
-  puntosMovimiento: 5
+  rangoMovimientoCasillas: 2
+  puntosMovimiento: 2
   umbralRiesgoParada: 0.5
   terrenoFavorito: 2
   terrenoPenalizado: 1
   coste: 6
   tipoUnidad: 1
   puntosAtaque: 1
-  puntosDefensa: 2
-  influenciaTropaActual: 8
+  puntosDefensa: 1
+  influenciaTropaActual: 7
   esAtaque: 0
   alcanceAtaque: 5
-  tipoAtaque: 1
+  tipoAtaque: 3
   radioDeOido: 4
   defensaBase: 10
