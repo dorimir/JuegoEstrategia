@@ -246,6 +246,14 @@ public class BTAIGlobal : MonoBehaviour
     /// <summary>Fase de Movimiento: elige una orden, mueve a cada unidad y pasa a Ataque.</summary>
     public IEnumerator TurnoMovimiento(int jugador)
     {
+        // Q-Learning activo: decide las ordenes de cada unidad (cola de ordenes) en lugar del arbol.
+        // QLearningIA pasa de fase solo, igual que el arbol.
+        if (QLearningIA.Instancia.Activa)
+        {
+            yield return QLearningIA.Instancia.TurnoMovimiento(jugador);
+            yield break;
+        }
+
         PrepararPizarra(jugador);
         yield return new WaitForSeconds(pausaAccion);
 

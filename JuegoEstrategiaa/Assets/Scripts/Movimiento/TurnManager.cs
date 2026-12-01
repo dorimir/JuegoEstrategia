@@ -720,6 +720,13 @@ public class TurnManager : MonoBehaviour
 
     private IEnumerator RutinaAtaqueIA()
     {
+        // Q-Learning activo: se declaran los ataques que decidio la cola de ordenes (QLearningIA pasa de fase solo)
+        if (QLearningIA.Instancia.Activa)
+        {
+            yield return QLearningIA.Instancia.TurnoAtaque(JugadorActual);
+            yield break;
+        }
+
         yield return new WaitForSeconds(pausaAccionIA);
 
         foreach (Unidad atacante in new List<Unidad>(Unidad.Todas))
