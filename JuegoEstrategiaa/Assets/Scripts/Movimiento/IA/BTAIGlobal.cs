@@ -77,7 +77,10 @@ public class HojaBT : NodoBT
 //
 //  -> Turno de la IA
 //     |-- [Siempre exito] -> Reclutar          (fase Reclutamiento)
-//     '-- ? Estrategia                          (fase Movimiento)
+//     |       cada tipo de unidad: condicion -> ¿puedo pagarla? -> elegirla, o AHORRAR
+//     '-- -> Estrategia                         (fase Movimiento)
+//             todas las prioridades en orden; cada orden se queda solo con las unidades
+//             libres que necesita y el resto pasa a la siguiente prioridad
 //
 //  El juego va por fases, asi que la raiz se recorre en dos partes:
 //  TurnManager llama a TurnoReclutamiento() y despues a TurnoMovimiento().
@@ -142,7 +145,7 @@ public class BTAIGlobal : MonoBehaviour
     private HexCelda celdaSpawn;
     private List<HexCelda> casillasLibresCuartel = new List<HexCelda>();
     private Unidad unidadElegida;
-    private Orden orden;
+    private readonly Dictionary<Unidad, Orden> ordenes = new Dictionary<Unidad, Orden>();   // orden que recibe cada unidad
     private Unidad aliadoEnPeligro;
     private readonly Dictionary<Unidad, HexCelda> destinos = new Dictionary<Unidad, HexCelda>();
 
@@ -185,27 +188,26 @@ public class BTAIGlobal : MonoBehaviour
                 new HojaBT(ElegirCuartelMenosAmenazado)),
 
             new SelectorBT(                                     // ? Elegir tipo de unidad
-                new SecuenciaBT(
-                    new HojaBT(CuartelElegidoTieneEnemigos),
-                    new HojaBT(() => ElegirUnidadDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento))),
-                new SecuenciaBT(
-                    new HojaBT(BajaInfluenciaDeTropas),
-                    new HojaBT(() => ElegirUnidadDeTipo(Unidad.TipoUnidad.Protector))),
-                new SecuenciaBT(
-                    new HojaBT(HayBanderaMiaEnPeligro),
-                    new HojaBT(() => ElegirUnidadDeTipo(Unidad.TipoUnidad.AltoAlcance))),
-                new SecuenciaBT(
-                    new HojaBT(BajaInfluenciaDeEstructuras),
-                    new HojaBT(() => ElegirUnidadDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento))),
-                new HojaBT(ElegirLaUnidadMasCaraQueSePuedaPagar))
+                RamaNecesidad(CuartelElegidoTieneEnemigos,  Unidad.TipoUnidad.AltoRangoMovimiento),
+                RamaNecesidad(BajaInfluenciaDeTropas,       Unidad.TipoUnidad.Protector),
+                RamaNecesidad(HayBanderaMiaEnPeligro,       Unidad.TipoUnidad.AltoAlcance),
+                RamaNecesidad(BajaInfluenciaDeEstructuras,  Unidad.TipoUnidad.AltoRangoMovimiento),
+                new SelectorBT(                                 // sin necesidad concreta: solo compra lo mejor
+                    new SecuenciaBT(
+                        new HojaBT(PuedoPagarLaUnidadMasCara),
+                        new HojaBT(ElegirLaUnidadMasCaraQueSePuedaPagar)),
+                    new HojaBT(() => Ahorrar("no necesita nada concreto: ahorra para la unidad mas fuerte"))))
         ));
 
-        arbolEstrategia = new SelectorBT(
-            new SecuenciaBT(new HojaBT(HayBanderaMiaEnPeligro), new HojaBT(OrdenDefenderEstructuras)),
-            new SecuenciaBT(new HojaBT(BajaInfluenciaDeTropas),      new HojaBT(OrdenDefenderTropas)),
-            new SecuenciaBT(new HojaBT(TengoMasInfluenciaQueElEnemigo), new HojaBT(OrdenAtacar)),
-            new SecuenciaBT(new HojaBT(HayBanderasParaCapturar),     new HojaBT(OrdenCapturarBanderas)),
-            new HojaBT(OrdenAvanzarBanderaCentral)
+        // Estrategia: las prioridades se recorren TODAS en orden. Cada orden se queda solo con las
+        // unidades libres que de verdad necesita (p. ej. defender una bandera: solo las que llegan a tiempo)
+        // y el resto pasa a la siguiente prioridad. Asi no van todas las unidades a una misma bandera.
+        arbolEstrategia = new SecuenciaBT(
+            new SiempreExitoBT(new SecuenciaBT(new HojaBT(HayBanderaMiaEnPeligro),         new HojaBT(OrdenDefenderEstructuras))),
+            new SiempreExitoBT(new SecuenciaBT(new HojaBT(BajaInfluenciaDeTropas),         new HojaBT(OrdenDefenderTropas))),
+            new SiempreExitoBT(new SecuenciaBT(new HojaBT(TengoMasInfluenciaQueElEnemigo), new HojaBT(OrdenAtacar))),
+            new SiempreExitoBT(new SecuenciaBT(new HojaBT(HayBanderasParaCapturar),        new HojaBT(OrdenCapturarBanderas))),
+            new SiempreExitoBT(new HojaBT(OrdenAvanzarBanderaCentral))
         );
     }
 
@@ -236,21 +238,21 @@ public class BTAIGlobal : MonoBehaviour
         }
         else
         {
-            Log("no puede reclutar este turno: pasa directamente a Movimiento.");
+            Log("no recluta este turno: pasa directamente a Movimiento.");
         }
 
         yield return new WaitForSeconds(pausaAccion);
         TurnManager.Instancia.AvanzarFase();
     }
 
-    /// <summary>Fase de Movimiento: elige una orden, mueve a cada unidad y pasa a Ataque.</summary>
+    /// <summary>Fase de Movimiento: reparte las ordenes entre las unidades, las mueve y pasa a Ataque.</summary>
     public IEnumerator TurnoMovimiento(int jugador)
     {
         PrepararPizarra(jugador);
         yield return new WaitForSeconds(pausaAccion);
 
         arbolEstrategia.Evaluar();
-        Log($"orden elegida: {orden}.");
+        Log($"ordenes: {ResumenOrdenes()}.");
 
         // Primero terminan los Protectores que corren por la campana
         while (Unidad.HayAlguienMoviendose()) yield return null;
@@ -281,7 +283,7 @@ public class BTAIGlobal : MonoBehaviour
         celdaSpawn = null;
         casillasLibresCuartel = new List<HexCelda>();
         unidadElegida = null;
-        orden = Orden.Ninguna;
+        ordenes.Clear();
         aliadoEnPeligro = null;
         destinos.Clear();
         mapaPeligro = null;
@@ -341,6 +343,53 @@ public class BTAIGlobal : MonoBehaviour
     private bool CuartelElegidoTieneEnemigos()
     {
         return cuartelElegido != null && EnemigosQuePuedenLlegarAlCuartel(cuartelElegido) > 0;
+    }
+
+    /// <summary>
+    /// Rama "necesito una unidad de este tipo":
+    ///   -> [condicion] [¿Hay unidades de ese tipo?] ? ( -> [¿Puedo pagar una de ese tipo?] [Elegirla] , [Ahorrar] )
+    /// Si la necesita pero aun no la puede pagar, AHORRA: no compra otra cosa que no le hace falta.
+    /// </summary>
+    private NodoBT RamaNecesidad(Func<bool> condicion, Unidad.TipoUnidad tipo)
+    {
+        return new SecuenciaBT(
+            new HojaBT(condicion),
+            new HojaBT(() => HayUnidadesDeTipo(tipo)),
+            new SelectorBT(
+                new SecuenciaBT(
+                    new HojaBT(() => PuedoPagarUnidadDeTipo(tipo)),
+                    new HojaBT(() => ElegirUnidadDeTipo(tipo))),
+                new HojaBT(() => Ahorrar($"necesita una unidad {tipo} y aun no le llega"))));
+    }
+
+    /// <summary>Accion "Ahorrar": este turno no compra nada (siempre tiene exito).</summary>
+    private bool Ahorrar(string motivo)
+    {
+        unidadElegida = null;
+        Log($"ahorra ({motivo}). Monedas: {Monedas()}.");
+        return true;
+    }
+
+    /// <summary>¿La IA tiene en su catalogo alguna unidad de ese tipo? (si no, la necesidad no se puede cubrir nunca)</summary>
+    private bool HayUnidadesDeTipo(Unidad.TipoUnidad tipo)
+    {
+        foreach (Unidad u in UnidadesReclutables()) if (u != null && u.Tipo == tipo) return true;
+        return false;
+    }
+
+    /// <summary>"¿Tengo suficientes monedas para una unidad de este tipo?" (la mas barata de ese tipo).</summary>
+    private bool PuedoPagarUnidadDeTipo(Unidad.TipoUnidad tipo)
+    {
+        foreach (Unidad u in UnidadesReclutables()) if (u != null && u.Tipo == tipo && u.Coste <= Monedas()) return true;
+        return false;
+    }
+
+    /// <summary>"¿Tengo suficientes monedas para la unidad mas cara?" (sin una necesidad concreta, solo compra lo mejor).</summary>
+    private bool PuedoPagarLaUnidadMasCara()
+    {
+        int masCara = 0;
+        foreach (Unidad u in UnidadesReclutables()) if (u != null) masCara = Mathf.Max(masCara, u.Coste);
+        return masCara > 0 && Monedas() >= masCara;
     }
 
     /// <summary>La mas cara (la mas fuerte) de ese tipo que se pueda pagar.</summary>
@@ -442,9 +491,14 @@ public class BTAIGlobal : MonoBehaviour
     }
 
     // =====================================================================
-    // 5. RAMA ESTRATEGIA (cada orden asigna un destino a cada unidad)
+    // 5. RAMA ESTRATEGIA (cada orden asigna destino SOLO a las unidades libres que necesita)
     // =====================================================================
 
+    /// <summary>
+    /// Defender la bandera mas amenazada SOLO con las unidades que pueden llegar a tiempo
+    /// (este turno, con sus puntos y su rango, segun Dijkstra) o que ya estan en su zona.
+    /// Las demas siguen libres para las siguientes prioridades. Falla si ninguna llega.
+    /// </summary>
     private bool OrdenDefenderEstructuras()
     {
         HexCelda bandera = BanderaMasAmenazada();
@@ -453,13 +507,19 @@ public class BTAIGlobal : MonoBehaviour
         // Ir a por los enemigos que ya estan en la zona; si aun no ha entrado nadie
         // (el riesgo viene de enemigos que se acercan), proteger la propia bandera
         List<Unidad> invasores = EnemigosCerca(bandera, radioZonaBanderas);
-        foreach (Unidad u in MisUnidades())
+        int asignadas = 0;
+        foreach (Unidad u in UnidadesLibres())
         {
+            bool yaEnLaZona = Distancia(u.CeldaActual, bandera) <= radioZonaBanderas;
+            if (!yaEnLaZona && !PuedeLlegarEsteTurno(u, bandera, 1)) continue;
+
             Unidad invasor = invasores.Count > 0 ? EnemigoMasCercano(u, invasores) : null;
-            destinos[u] = invasor != null ? invasor.CeldaActual : bandera;
+            Asignar(u, invasor != null ? invasor.CeldaActual : bandera, Orden.DefenderEstructuras);
+            asignadas++;
         }
-        orden = Orden.DefenderEstructuras;
-        return true;
+
+        if (asignadas == 0) Log($"bandera ({bandera.q},{bandera.r}) en peligro, pero ninguna unidad llega a tiempo.");
+        return asignadas > 0;
     }
 
     /// <summary>
@@ -482,36 +542,36 @@ public class BTAIGlobal : MonoBehaviour
         }
         if (aliadoEnPeligro == null) return false;
 
-        // Campana: los Protectores aliados corren solos junto a el (UnidadSecundaria)
+        // Campana: los Protectores aliados que la oyen y llegan corren solos junto a el (UnidadSecundaria)
         UnidadSecundaria.ActivarCampanaPeligro(aliadoEnPeligro);
 
-        // El resto se agrupa alrededor del aliado en peligro
-        foreach (Unidad u in MisUnidades())
+        // Del resto, solo se acercan las que pueden ponerse a su lado este turno (Dijkstra, P7)
+        HashSet<Unidad> llegan = new HashSet<Unidad>(DijkstraHex.ObtenerAliadosQueLleganAAyudar(aliadoEnPeligro, mapa));
+        foreach (Unidad u in UnidadesLibres())
         {
-            if (u == aliadoEnPeligro || u.EnMovimiento) continue;
-            destinos[u] = aliadoEnPeligro.CeldaActual;
+            if (u == aliadoEnPeligro || !llegan.Contains(u)) continue;
+            Asignar(u, aliadoEnPeligro.CeldaActual, Orden.DefenderTropas);
         }
-        orden = Orden.DefenderTropas;
         return true;
     }
 
     /// <summary>
-    /// Cada unidad va a por un enemigo al que pueda llegar y atacar este mismo turno (Dijkstra, P8);
-    /// si no tiene ninguno, a por el que menos puntos le cuesta alcanzar.
+    /// Atacan SOLO las unidades libres que pueden llegar y atacar a un enemigo este mismo turno
+    /// (Dijkstra, P8); cada una va a por el que menos puntos le cuesta. Las demas siguen libres.
     /// </summary>
     private bool OrdenAtacar()
     {
-        List<Unidad> enemigos = UnidadesEnemigas();
-        if (enemigos.Count == 0) return false;
-
-        foreach (Unidad u in MisUnidades())
+        int asignadas = 0;
+        foreach (Unidad u in UnidadesLibres())
         {
             List<Unidad> atacables = DijkstraHex.ObtenerEnemigosAtacablesEsteTurno(u, mapa);
-            Unidad objetivo = EnemigoMasCercano(u, atacables.Count > 0 ? atacables : enemigos);
-            if (objetivo != null) destinos[u] = objetivo.CeldaActual;
+            if (atacables.Count == 0) continue;
+            Unidad objetivo = EnemigoMasCercano(u, atacables);
+            if (objetivo == null) continue;
+            Asignar(u, objetivo.CeldaActual, Orden.Atacar);
+            asignadas++;
         }
-        orden = Orden.Atacar;
-        return true;
+        return asignadas > 0;
     }
 
     private bool HayBanderasParaCapturar()
@@ -520,30 +580,31 @@ public class BTAIGlobal : MonoBehaviour
     }
 
     /// <summary>
-    /// Cada bandera capturable la va a buscar una unidad distinta (primero las mas rapidas).
-    /// Las del enemigo se prefieren: robarlas vale doble.
+    /// UNA unidad libre por bandera capturable (primero las mas rapidas); las del enemigo se prefieren:
+    /// robarlas vale doble. Si sobran unidades, quedan libres para la siguiente prioridad.
     /// </summary>
     private bool OrdenCapturarBanderas()
     {
-        List<HexCelda> capturables = BanderasCapturables();
-        if (capturables.Count == 0) return false;
+        List<HexCelda> sinAsignar = BanderasCapturables();
+        if (sinAsignar.Count == 0) return false;
 
-        List<Unidad> unidades = MisUnidades();
+        List<Unidad> unidades = UnidadesLibres();
         unidades.Sort((a, b) => b.rangoMovimientoCasillas.CompareTo(a.rangoMovimientoCasillas));
 
-        List<HexCelda> sinAsignar = new List<HexCelda>(capturables);
+        int asignadas = 0;
         foreach (Unidad u in unidades)
         {
-            List<HexCelda> opciones = sinAsignar.Count > 0 ? sinAsignar : capturables;
-            HexCelda bandera = MejorBanderaPara(u, opciones);
-            if (bandera == null) continue;   // ninguna bandera tiene camino desde esta unidad
-            destinos[u] = bandera;
+            if (sinAsignar.Count == 0) break;   // cada bandera ya tiene quien vaya a por ella
+            HexCelda bandera = MejorBanderaPara(u, sinAsignar);
+            if (bandera == null) continue;      // ninguna bandera tiene camino desde esta unidad
+            Asignar(u, bandera, Orden.CapturarBanderas);
             sinAsignar.Remove(bandera);
+            asignadas++;
         }
-        orden = Orden.CapturarBanderas;
-        return true;
+        return asignadas > 0;
     }
 
+    /// <summary>Las unidades que quedan libres avanzan hacia la bandera central (o, si no hay, hacia el enemigo mas cercano).</summary>
     private bool OrdenAvanzarBanderaCentral()
     {
         HexCelda central = null;
@@ -551,11 +612,68 @@ public class BTAIGlobal : MonoBehaviour
         {
             if (c != null && c.terreno == TipoTerreno.BanderaCentral) { central = c; break; }
         }
-        if (central == null) return OrdenAtacar();
 
-        foreach (Unidad u in MisUnidades()) destinos[u] = central;
-        orden = Orden.AvanzarBanderaCentral;
-        return true;
+        List<Unidad> enemigos = UnidadesEnemigas();
+        int asignadas = 0;
+        foreach (Unidad u in UnidadesLibres())
+        {
+            HexCelda destino = central;
+            if (destino == null && enemigos.Count > 0)
+            {
+                Unidad e = EnemigoMasCercano(u, enemigos);
+                if (e != null) destino = e.CeldaActual;
+            }
+            if (destino == null) continue;
+            Asignar(u, destino, Orden.AvanzarBanderaCentral);
+            asignadas++;
+        }
+        return asignadas > 0;
+    }
+
+    // ---------------- Reparto de unidades entre las ordenes ----------------
+
+    /// <summary>Mis unidades que aun no tienen orden este turno (y no estan corriendo por la campana).</summary>
+    private List<Unidad> UnidadesLibres()
+    {
+        List<Unidad> libres = new List<Unidad>();
+        foreach (Unidad u in MisUnidades())
+        {
+            if (!destinos.ContainsKey(u) && !u.EnMovimiento) libres.Add(u);
+        }
+        return libres;
+    }
+
+    private void Asignar(Unidad u, HexCelda destino, Orden ordenDada)
+    {
+        destinos[u] = destino;
+        ordenes[u] = ordenDada;
+    }
+
+    /// <summary>
+    /// ¿Puede la unidad ponerse a 'distanciaMax' casillas (o menos) del objetivo ESTE turno?
+    /// Dijkstra con sus puntos de movimiento y su rango; las unidades bloquean el paso.
+    /// </summary>
+    private bool PuedeLlegarEsteTurno(Unidad u, HexCelda objetivo, int distanciaMax)
+    {
+        if (u == null || u.CeldaActual == null || objetivo == null) return false;
+        if (Distancia(u.CeldaActual, objetivo) <= distanciaMax) return true;
+
+        foreach (HexCelda c in DijkstraHex.ObtenerCasillasAlcanzablesTurno(u, mapa))
+        {
+            if (Distancia(c, objetivo) <= distanciaMax) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Resumen para la consola: cuantas unidades ha recibido cada orden.</summary>
+    private string ResumenOrdenes()
+    {
+        if (ordenes.Count == 0) return "ninguna unidad recibe orden";
+        Dictionary<Orden, int> cuenta = new Dictionary<Orden, int>();
+        foreach (Orden o in ordenes.Values) { cuenta.TryGetValue(o, out int n); cuenta[o] = n + 1; }
+        List<string> partes = new List<string>();
+        foreach (var kv in cuenta) partes.Add($"{kv.Key}: {kv.Value}");
+        return string.Join(", ", partes);
     }
 
     // =====================================================================
