@@ -48,8 +48,8 @@ public class TurnManager : MonoBehaviour
     [SerializeField] private float pausaAccionIA = 0.4f;
 
     [Header("Economía y Recursos")]
-    [SerializeField] private int monedasBasePorRonda = 2;
-    [SerializeField] private int monedasPorEstructura = 2;
+    [SerializeField] private int monedasBasePorRonda = 1;   // fijas cada ronda
+    [SerializeField] private int monedasPorBandera = 1;     // por cada bandera conquistada
 
     // Estado del juego
     public int JugadorActual { get; private set; } = 0;
@@ -316,7 +316,11 @@ public class TurnManager : MonoBehaviour
             InfluenceMapManager.Instancia.ActualizarTodosLosMapas();
         }
 
-        DistribuirRecursosACasillasControladas();
+        // En la ronda 1 no se reparte: se empieza solo con las monedas iniciales (MonedasYBanderas)
+        if (NumeroTurno > 1)
+        {
+            DistribuirRecursosACasillasControladas();
+        }
 
         yield return new WaitForSeconds(pausaFaseAutomatica);
 
@@ -373,16 +377,18 @@ public class TurnManager : MonoBehaviour
                     SumarRecurso(duenio, rec, 1);
                 }
 
-                // Monedas por banderas o cuarteles
-                if (celda.terreno == TipoTerreno.Bandera || celda.terreno == TipoTerreno.BanderaCentral || celda.terreno == TipoTerreno.Cuartel)
-                {
-                    monedasGanadas[duenio] += monedasPorEstructura;
-                }
-                else if (rec == TipoRecurso.Oro)
-                {
-                    monedasGanadas[duenio] += 1;
-                }
             }
+        }
+
+        // Monedas: solo por las banderas conquistadas (su duenio es quien la conquisto, no la influencia)
+        foreach (HexCelda celda in mapa.Values)
+        {
+            if (celda == null) continue;
+            bool esBandera = celda.terreno == TipoTerreno.Bandera || celda.terreno == TipoTerreno.BanderaCentral;
+            if (!esBandera) continue;
+
+            if (celda.propietario == Propietario.Jugador) monedasGanadas[0] += monedasPorBandera;
+            else if (celda.propietario == Propietario.IA) monedasGanadas[1] += monedasPorBandera;
         }
 
         // Asignar monedas a cada jugador y actualizar el sistema global

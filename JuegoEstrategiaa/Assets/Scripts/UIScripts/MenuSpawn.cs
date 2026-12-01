@@ -61,10 +61,8 @@ public class MenuSpawn : MonoBehaviour
         celdaElegida = celdaSeleccionada;
         ActualizarBotonesSegunTurno();
 
-        if (panel != null)
-        {
-            panel.SetActive(true);
-        }
+        // El panel de compra no se ensena cuando compra la IA: solo se iluminan las casillas
+        if (panel != null) panel.SetActive(false);
     }
 
     // Mientras hay celdas iluminadas, miramos que celda esta seleccionada:
@@ -74,6 +72,14 @@ public class MenuSpawn : MonoBehaviour
     private void Update()
     {
         if (celdasDisponibles.Count == 0) return;
+
+        // En el turno de la IA el panel de compra nunca se ve
+        if (TurnManager.Instancia != null && TurnManager.Instancia.TurnoDeIA)
+        {
+            panel.SetActive(false);
+            return;
+        }
+
         if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return; // el raton esta sobre la UI
 
         HexCelda seleccionada = SelectionManager.Instancia.celdaSeleccionada;
