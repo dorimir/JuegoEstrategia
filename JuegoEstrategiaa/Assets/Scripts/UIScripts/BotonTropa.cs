@@ -28,10 +28,12 @@ public class BotonTropa : MonoBehaviour
 
     private void Update()
     {
-        textoPrecio.text = tropa.Coste.ToString();
+        if (tropa == null) return;
+        if (textoPrecio != null) textoPrecio.text = tropa.Coste.ToString();
 
-        bool tengoSaldo = MonedasYBanderas.Instancia.GetMonedas(0) >= tropa.Coste;
-        textoPrecio.color = tengoSaldo ? colorNormal : colorSinSaldo;
+        int jugadorActual = TurnManager.Instancia != null ? TurnManager.Instancia.JugadorActual : 0;
+        bool tengoSaldo = MonedasYBanderas.Instancia != null && MonedasYBanderas.Instancia.GetMonedas(jugadorActual) >= tropa.Coste;
+        if (textoPrecio != null) textoPrecio.color = tengoSaldo ? colorNormal : colorSinSaldo;
     }
 
     private void Comprar()

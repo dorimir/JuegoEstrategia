@@ -80,6 +80,13 @@ public class SpawnManager : MonoBehaviour
             return false;
         }
 
+        // No se pueden colocar tropas sobre un cuartel (se comprueba antes de cobrar)
+        if (celda.terreno == TipoTerreno.Cuartel)
+        {
+            Debug.LogWarning($"[SpawnManager] No se puede colocar una tropa sobre el cuartel ({celda.q}, {celda.r}).");
+            return false;
+        }
+
         // 1. Validar si el jugador tiene suficiente dinero (opcional para spawns iniciales/debug)
         if (cobrarMonedas && sistemaMonedas != null && !sistemaMonedas.Gastar(jugadorId, prefab.Coste))
         {

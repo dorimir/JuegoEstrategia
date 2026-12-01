@@ -45,11 +45,10 @@ public class TurnManager : MonoBehaviour
 
     [Header("Tiempos de Fases")]
     [SerializeField] private float pausaFaseAutomatica = 0.8f;
-    [SerializeField] private float pausaAccionIA = 0.4f;
 
     [Header("Economía y Recursos")]
-    [SerializeField] private int monedasBasePorRonda = 2;
-    [SerializeField] private int monedasPorEstructura = 2;
+    [SerializeField] private int monedasBasePorRonda = 1;   // fijas cada ronda
+    [SerializeField] private int monedasPorBandera = 1;     // por cada bandera conquistada
 
     // Estado del juego
     public int JugadorActual { get; private set; } = 0;
@@ -118,15 +117,6 @@ public class TurnManager : MonoBehaviour
         if (FaseActual == FaseTurno.Movimiento)
         {
             ActualizarSeguimientoMovimiento();
-        }
-
-        // Si NO estamos en fase de movimiento, evitar que se mueva cualquier unidad
-        if (FaseActual != FaseTurno.Movimiento)
-        {
-            if (FaseActual == FaseTurno.Reclutamiento && Unidad.Seleccionada != null)
-            {
-                Unidad.Deseleccionar();
-            }
         }
 
         // En fase de ataque, resaltar rango de la unidad seleccionada
@@ -198,7 +188,7 @@ public class TurnManager : MonoBehaviour
                 PrepararFaseMovimiento();
                 if (TurnoDeIA)
                 {
-                    // Behaviour Tree global: elige una orden, mueve y pasa solo a Ataque
+                    // Behaviour Tree global: encola ordenes, las ejecuta y pasa solo a Ataque
                     corrutinaFaseActiva = StartCoroutine(BTAIGlobal.Instancia.TurnoMovimiento(JugadorActual));
                 }
                 break;
@@ -207,7 +197,8 @@ public class TurnManager : MonoBehaviour
                 PrepararFaseAtaque();
                 if (TurnoDeIA)
                 {
-                    corrutinaFaseActiva = StartCoroutine(RutinaAtaqueIA());
+                    // Behaviour Tree global: decide los ataques y pasa solo a la resolucion
+                    corrutinaFaseActiva = StartCoroutine(BTAIGlobal.Instancia.TurnoAtaque(JugadorActual));
                 }
                 break;
 
@@ -252,6 +243,33 @@ public class TurnManager : MonoBehaviour
         }
     }
 
+    public void IrAFase(FaseTurno nuevaFase)
+    {
+        if (procesandoFaseAutomatica || TurnoDeIA) return;
+        if (Unidad.HayAlguienMoviendose())
+        {
+            Debug.LogWarning("[TurnManager] No se puede cambiar de fase mientras una unidad se está desplazando.");
+            return;
+        }
+        if (FaseActual == nuevaFase) return;
+
+        CambiarFase(nuevaFase);
+    }
+
+    private Rect rectAreaHUD = new Rect(10, 10, 430, 320);
+    private Rect rectHUDMinimizado = new Rect(10, 10, 320, 42);
+    [SerializeField] private bool hudMinimizado = true;
+
+    /// <summary>
+    /// Comprueba si el cursor del ratón se encuentra dentro del área del HUD de turnos.
+    /// </summary>
+    public bool ElRatonEstaSobreHUD()
+    {
+        Vector2 mouseGUI = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+        Rect actual = hudMinimizado ? rectHUDMinimizado : rectAreaHUD;
+        return actual.Contains(mouseGUI);
+    }
+
     /// <summary>
     /// Compatibilidad hacia atrás: pasar turno o avanzar fase según el contexto.
     /// </summary>
@@ -291,9 +309,18 @@ public class TurnManager : MonoBehaviour
     {
         procesandoFaseAutomatica = true;
         Debug.Log("<color=green>--- FASE 1: RECURSOS (AUTOMÁTICA) ---</color>");
-        Debug.Log("Otorgando recursos de casillas controladas al jugador y a la IA...");
+        Debug.Log("Otorgando recursos de casillas en la influencia del jugador y de la IA...");
 
-        DistribuirRecursosACasillasControladas();
+        if (InfluenceMapManager.Instancia != null)
+        {
+            InfluenceMapManager.Instancia.ActualizarTodosLosMapas();
+        }
+
+        // En la ronda 1 no se reparte: se empieza solo con las monedas iniciales (MonedasYBanderas)
+        if (NumeroTurno > 1)
+        {
+            DistribuirRecursosACasillasControladas();
+        }
 
         yield return new WaitForSeconds(pausaFaseAutomatica);
 
@@ -332,22 +359,36 @@ public class TurnManager : MonoBehaviour
             {
                 casillasContadas[duenio]++;
 
-                // Recursos naturales
-                if (celda.recurso != TipoRecurso.Ninguno)
+                // Recursos naturales (+1 del recurso de la casilla por cada casilla bajo influencia)
+                TipoRecurso rec = celda.recurso;
+                if (rec == TipoRecurso.Ninguno)
                 {
-                    SumarRecurso(duenio, celda.recurso, 1);
+                    rec = celda.terreno switch
+                    {
+                        TipoTerreno.Bosque => TipoRecurso.Madera,
+                        TipoTerreno.Montana => TipoRecurso.Oro,
+                        TipoTerreno.Llanura => TipoRecurso.Comida,
+                        _ => TipoRecurso.Ninguno
+                    };
                 }
 
-                // Monedas por banderas o cuarteles
-                if (celda.terreno == TipoTerreno.Bandera || celda.terreno == TipoTerreno.BanderaCentral || celda.terreno == TipoTerreno.Cuartel)
+                if (rec != TipoRecurso.Ninguno)
                 {
-                    monedasGanadas[duenio] += monedasPorEstructura;
+                    SumarRecurso(duenio, rec, 1);
                 }
-                else if (celda.recurso == TipoRecurso.Oro)
-                {
-                    monedasGanadas[duenio] += 1;
-                }
+
             }
+        }
+
+        // Monedas: solo por las banderas conquistadas (su duenio es quien la conquisto, no la influencia)
+        foreach (HexCelda celda in mapa.Values)
+        {
+            if (celda == null) continue;
+            bool esBandera = celda.terreno == TipoTerreno.Bandera || celda.terreno == TipoTerreno.BanderaCentral;
+            if (!esBandera) continue;
+
+            if (celda.propietario == Propietario.Jugador) monedasGanadas[0] += monedasPorBandera;
+            else if (celda.propietario == Propietario.IA) monedasGanadas[1] += monedasPorBandera;
         }
 
         // Asignar monedas a cada jugador y actualizar el sistema global
@@ -361,14 +402,32 @@ public class TurnManager : MonoBehaviour
 
     private int DeterminarDuenioCelda(HexCelda celda)
     {
-        // 1. Unidad presente en la casilla
+        // 1. Influencia dominante de tropas y estructuras en la casilla
+        if (InfluenceMapManager.Instancia != null)
+        {
+            float infJugador = InfluenceMapManager.Instancia.ObtenerValor(TipoMapaInfluencia.TropasJugador, celda) +
+                               InfluenceMapManager.Instancia.ObtenerValor(TipoMapaInfluencia.EstructurasJugador, celda);
+            float infIA = InfluenceMapManager.Instancia.ObtenerValor(TipoMapaInfluencia.TropasIA, celda) +
+                          InfluenceMapManager.Instancia.ObtenerValor(TipoMapaInfluencia.EstructurasIA, celda);
+
+            if (infJugador > infIA && infJugador > 0.001f)
+            {
+                return 0; // En la influencia del jugador
+            }
+            if (infIA > infJugador && infIA > 0.001f)
+            {
+                return AsignarIACercana(celda); // En la influencia de la IA
+            }
+        }
+
+        // 2. Unidad presente en la casilla
         Unidad unidadPresente = Unidad.EnCelda(celda);
         if (unidadPresente != null)
         {
             return unidadPresente.jugadorId;
         }
 
-        // 2. Propietario de la celda
+        // 3. Propietario de la celda
         if (celda.propietario == Propietario.Jugador)
         {
             return 0; // Humano
@@ -559,9 +618,19 @@ public class TurnManager : MonoBehaviour
     // FASE 4: ATAQUE (DECISIÓN DE ATAQUE)
     // -------------------------------------------------------------
 
+    private int ultimoFrameAccionAtaque = -1;
+
     private void PrepararFaseAtaque()
     {
-        Unidad.Deseleccionar();
+        if (Unidad.Seleccionada != null && Unidad.Seleccionada.jugadorId == JugadorActual)
+        {
+            Unidad.Seleccionada.MostrarRangoAtaque();
+        }
+        else
+        {
+            Unidad.Deseleccionar();
+        }
+
         Debug.Log($"<color=red>--- FASE 4: ATAQUE (Jugador {JugadorActual + 1}) ---</color>");
         Debug.Log("Decide si atacar o no a las unidades enemigas que estén a rango de tus unidades.");
     }
@@ -575,6 +644,27 @@ public class TurnManager : MonoBehaviour
         Unidad objetivo = CombateManager.UnidadBajoRaton();
         if (objetivo == null || objetivo.jugadorId == JugadorActual) return;
 
+        AlternarAtaque(atacante, objetivo);
+    }
+
+    /// <summary>
+    /// Alterna la declaración de ataque hacia un objetivo (clic para fijar, segundo clic para cancelar).
+    /// </summary>
+    public void AlternarAtaque(Unidad atacante, Unidad objetivo)
+    {
+        if (Time.frameCount == ultimoFrameAccionAtaque) return;
+        ultimoFrameAccionAtaque = Time.frameCount;
+
+        if (atacante == null || objetivo == null) return;
+
+        // Si el jugador está en Movimiento y pulsa un enemigo en rango, pasar fluidamente a fase de Ataque
+        if (FaseActual == FaseTurno.Movimiento && atacante.PuedeAtacar(objetivo))
+        {
+            AvanzarFase();
+        }
+
+        if (FaseActual != FaseTurno.Ataque) return;
+
         if (TieneAtaqueDeclarado(atacante) && ObtenerObjetivoDeclarado(atacante) == objetivo)
         {
             // Segundo clic sobre el mismo objetivo: cancela el ataque
@@ -583,6 +673,14 @@ public class TurnManager : MonoBehaviour
         else if (atacante.PuedeAtacar(objetivo))
         {
             DeclararAtaque(atacante, objetivo);
+            if (CombateManager.Instancia != null)
+            {
+                CombateManager.Instancia.MostrarTextoFlotante(objetivo.transform.position + Vector3.up * 0.4f, "¡OBJETIVO!", new Color(1f, 0.6f, 0.1f));
+            }
+        }
+        else
+        {
+            Debug.LogWarning($"[Ataque] {atacante.name} no puede atacar a {objetivo.name} (fuera de alcance o ya atacó).");
         }
     }
 
@@ -624,68 +722,6 @@ public class TurnManager : MonoBehaviour
     {
         var decl = ataquesDeclarados.Find(d => d.Atacante == atacante);
         return decl != null ? decl.Objetivo : null;
-    }
-
-    private IEnumerator RutinaAtaqueIA()
-    {
-        yield return new WaitForSeconds(pausaAccionIA);
-
-        foreach (Unidad atacante in new List<Unidad>(Unidad.Todas))
-        {
-            if (atacante == null || atacante.EstaMuerta || atacante.jugadorId != JugadorActual) continue;
-            if (atacante.CeldaActual == null || atacante.HaAtacado) continue;
-
-            Unidad mejorObjetivo = null;
-            float mejorPuntuacion = 0f; // solo ataca si la puntuación es positiva
-
-            foreach (Unidad enemigo in Unidad.Todas)
-            {
-                if (!atacante.PuedeAtacar(enemigo)) continue;
-
-                int danioPlaneado = DanioPlaneadoSobre(enemigo, atacante);
-
-                // Si los aliados ya lo van a matar, atacar más es desperdiciar el ataque
-                if (enemigo.DanioMarcado + danioPlaneado >= CombateManager.CalcularResistencia(enemigo)) continue;
-
-                ResultadoCombate r = CombateManager.Simular(atacante, enemigo, danioPlaneado, 0);
-
-                float valorEnemigo = CombateManager.CalcularAtaque(enemigo) + CombateManager.CalcularResistencia(enemigo);
-                float valorPropio = CombateManager.CalcularAtaque(atacante) + CombateManager.CalcularResistencia(atacante);
-
-                float puntuacion = r.defensorMuere ? valorEnemigo * 2f : r.ataqueAtacante * 0.5f;
-                puntuacion -= r.atacanteMuere ? valorPropio * 2f : r.ataqueDefensor * 0.5f;
-
-                if (puntuacion > mejorPuntuacion)
-                {
-                    mejorPuntuacion = puntuacion;
-                    mejorObjetivo = enemigo;
-                }
-            }
-
-            if (mejorObjetivo != null)
-            {
-                DeclararAtaque(atacante, mejorObjetivo);
-            }
-        }
-
-        yield return new WaitForSeconds(pausaAccionIA);
-
-        // Avanzar a resolución automática de combates
-        AvanzarFase();
-    }
-
-    /// <summary>Daño que otros atacantes ya han declarado contra este objetivo (para concentrar fuego).</summary>
-    private int DanioPlaneadoSobre(Unidad objetivo, Unidad excepto)
-    {
-        int total = 0;
-        foreach (DeclaracionAtaque d in ataquesDeclarados)
-        {
-            if (d.Objetivo == objetivo && d.Atacante != excepto)
-            {
-                total += CombateManager.CalcularAtaque(d.Atacante);
-            }
-        }
-        return total;
     }
 
     // -------------------------------------------------------------
@@ -757,41 +793,42 @@ public class TurnManager : MonoBehaviour
     private void OnGUI()
     {
         // Panel Principal de Turnos y Fases
-        GUILayout.BeginArea(new Rect(10, 10, 360, 290), GUI.skin.box);
+        Rect rectActual = hudMinimizado ? rectHUDMinimizado : rectAreaHUD;
+        GUILayout.BeginArea(rectActual, GUI.skin.box);
 
+        // Cabecera con Ronda, Turno y botón para minimizar/expandir
+        GUILayout.BeginHorizontal();
         string rolTexto = TurnoDeIA ? $"<color=red>IA {JugadorActual}</color>" : "<color=cyan>Tú (Humano)</color>";
-        GUILayout.Label($"<b>Ronda {NumeroTurno}</b> | Turno: <b>Jugador {JugadorActual + 1}</b> ({rolTexto})");
+        string textoCabecera = hudMinimizado
+            ? $"<b>Ronda {NumeroTurno}</b> ({rolTexto}) | <b>{FaseActual}</b>"
+            : $"<b>Ronda {NumeroTurno}</b> | Turno: <b>Jugador {JugadorActual + 1}</b> ({rolTexto})";
 
-        // Indicador visual de la fase
-        Color colorFase = Color.white;
-        string nombreFase = "";
-        switch (FaseActual)
+        GUILayout.Label(textoCabecera);
+        if (GUILayout.Button(hudMinimizado ? "[+]" : "[-]", GUILayout.Width(34), GUILayout.Height(22)))
         {
-            case FaseTurno.Recursos:
-                colorFase = Color.green;
-                nombreFase = "1. RECURSOS (Automática)";
-                break;
-            case FaseTurno.Reclutamiento:
-                colorFase = new Color(0.4f, 0.8f, 1f);
-                nombreFase = "2. RECLUTAMIENTO";
-                break;
-            case FaseTurno.Movimiento:
-                colorFase = Color.yellow;
-                nombreFase = "3. MOVIMIENTO";
-                break;
-            case FaseTurno.Ataque:
-                colorFase = new Color(1f, 0.4f, 0.4f);
-                nombreFase = "4. ATAQUE (Decisión)";
-                break;
-            case FaseTurno.ResolucionCombate:
-                colorFase = new Color(1f, 0.6f, 0.1f);
-                nombreFase = "5. RESOLUCIÓN DE COMBATE (Automática)";
-                break;
+            hudMinimizado = !hudMinimizado;
+        }
+        GUILayout.EndHorizontal();
+
+        if (hudMinimizado)
+        {
+            GUILayout.EndArea();
+            return;
         }
 
-        GUI.color = colorFase;
-        GUILayout.Label($"<b>Fase: {nombreFase}</b>");
-        GUI.color = Color.white;
+        GUILayout.Space(2);
+
+        // Casillas Clicables de las Fases del Turno
+        GUILayout.Label("<b>Fases del Turno (clic en una casilla para ir a ella):</b>");
+        GUILayout.BeginHorizontal();
+        DibujarCasillaFase("Recursos", FaseTurno.Recursos, new Color(0.4f, 0.9f, 0.4f), esAutomatica: true);
+        DibujarCasillaFase("Reclutar", FaseTurno.Reclutamiento, new Color(0.4f, 0.8f, 1f));
+        DibujarCasillaFase("Mover", FaseTurno.Movimiento, Color.yellow);
+        DibujarCasillaFase("Atacar", FaseTurno.Ataque, new Color(1f, 0.45f, 0.45f));
+        DibujarCasillaFase("Resolver", FaseTurno.ResolucionCombate, new Color(1f, 0.65f, 0.2f));
+        GUILayout.EndHorizontal();
+
+        GUILayout.Space(4);
 
         // Recursos del jugador
         int monedas = ObtenerMonedas(JugadorActual);
@@ -800,7 +837,7 @@ public class TurnManager : MonoBehaviour
         int comida = ObtenerRecurso(JugadorActual, TipoRecurso.Comida);
         GUILayout.Label($"💰 Monedas: {monedas} | 🌲 Madera: {madera} | ⛏️ Oro: {oro} | 🍞 Comida: {comida}");
 
-        GUILayout.Space(6);
+        GUILayout.Space(4);
 
         // Instrucciones según la fase activa
         switch (FaseActual)
@@ -818,12 +855,12 @@ public class TurnManager : MonoBehaviour
                 if (Unidad.Seleccionada != null && Unidad.Seleccionada.jugadorId == JugadorActual)
                 {
                     int pts = puntosMovimientoRestantes.ContainsKey(Unidad.Seleccionada) ? puntosMovimientoRestantes[Unidad.Seleccionada] : 0;
-                    GUILayout.Label($"Unidad: <b>{Unidad.Seleccionada.name}</b> (Movimiento: {pts})");
+                    GUILayout.Label($"Unidad: <b>{Unidad.Seleccionada.name}</b> (Movimiento restante: {pts})");
                 }
                 break;
 
             case FaseTurno.Ataque:
-                GUILayout.Label("<i>Selecciona tu unidad y haz clic en un enemigo marcado en rojo. Clic otra vez = cancelar.</i>");
+                GUILayout.Label("<i>Selecciona tu unidad y haz clic en un enemigo para marcar objetivo.</i>");
                 DibujarSeccionAtaqueGUI();
                 break;
 
@@ -832,7 +869,7 @@ public class TurnManager : MonoBehaviour
                 break;
         }
 
-        GUILayout.Space(6);
+        GUILayout.Space(4);
 
         // Botón de avanzar fase
         GUI.enabled = !TurnoDeIA && !procesandoFaseAutomatica;
@@ -844,13 +881,46 @@ public class TurnManager : MonoBehaviour
             _ => "Siguiente Fase (Espacio)"
         };
 
-        if (GUILayout.Button(textoBoton, GUILayout.Height(32)))
+        if (GUILayout.Button(textoBoton, GUILayout.Height(30)))
         {
             AvanzarFase();
         }
         GUI.enabled = true;
 
         GUILayout.EndArea();
+    }
+
+    private void DibujarCasillaFase(string nombre, FaseTurno fase, Color colorFase, bool esAutomatica = false)
+    {
+        bool esActiva = (FaseActual == fase);
+        Color colorOriginalGUI = GUI.color;
+
+        if (esActiva)
+        {
+            GUI.color = colorFase;
+        }
+        else
+        {
+            GUI.color = new Color(0.7f, 0.7f, 0.7f, 0.75f);
+        }
+
+        string etiqueta = esActiva ? $"<b>▶{nombre}</b>" : nombre;
+
+        GUI.enabled = !TurnoDeIA && !procesandoFaseAutomatica;
+        if (GUILayout.Button(etiqueta, GUILayout.Height(32)))
+        {
+            if (fase == FaseTurno.Recursos)
+            {
+                Debug.Log("[TurnManager] La fase de Recursos se ejecuta automáticamente al comenzar cada ronda.");
+            }
+            else
+            {
+                IrAFase(fase);
+            }
+        }
+        GUI.enabled = true;
+
+        GUI.color = colorOriginalGUI;
     }
 
     private void DibujarSeccionAtaqueGUI()

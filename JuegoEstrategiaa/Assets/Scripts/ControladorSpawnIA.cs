@@ -221,6 +221,7 @@ public class ControladorSpawnIA : MonoBehaviour
         if (mapa.TryGetValue(coordenadaPuntoRojo, out HexCelda puntoRojo) &&
             puntoRojo != null &&
             puntoRojo.costeMovimiento < 999 &&
+            puntoRojo.terreno != TipoTerreno.Cuartel &&
             Unidad.EnCelda(puntoRojo) == null)
         {
             candidatas.Add(puntoRojo);
@@ -228,7 +229,7 @@ public class ControladorSpawnIA : MonoBehaviour
 
         foreach (HexCelda vecina in HexGridUtils.ObtenerVecinos(coordenadaPuntoRojo, mapa))
         {
-            if (vecina != null && vecina.costeMovimiento < 999 && Unidad.EnCelda(vecina) == null)
+            if (vecina != null && vecina.costeMovimiento < 999 && Unidad.EnCelda(vecina) == null && vecina.terreno != TipoTerreno.Cuartel)
             {
                 candidatas.Add(vecina);
             }

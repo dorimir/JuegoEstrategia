@@ -146,6 +146,7 @@ public class HexCelda : MonoBehaviour
     private void OnMouseDown()
     {
         if (TurnManager.Instancia != null && TurnManager.Instancia.TurnoDeIA) return;
+        if (TurnManager.Instancia != null && TurnManager.Instancia.ElRatonEstaSobreHUD()) return;
 
         if (SelectionManager.Instancia != null)
         {
@@ -158,6 +159,13 @@ public class HexCelda : MonoBehaviour
             if (TurnManager.Instancia == null || unidadAqui.jugadorId == TurnManager.Instancia.JugadorActual)
             {
                 Unidad.SeleccionarUnidad(unidadAqui);
+            }
+            else if (Unidad.Seleccionada != null && Unidad.Seleccionada.jugadorId == (TurnManager.Instancia != null ? TurnManager.Instancia.JugadorActual : 0))
+            {
+                if (TurnManager.Instancia != null)
+                {
+                    TurnManager.Instancia.AlternarAtaque(Unidad.Seleccionada, unidadAqui);
+                }
             }
             return;
         }

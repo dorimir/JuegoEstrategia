@@ -112,18 +112,18 @@ MonoBehaviour:
   tablero: {fileID: 0}
   velocidad: 6
   coordenadaInicial: {x: 0, y: 0}
-  rangoMovimientoCasillas: 2
-  puntosMovimiento: 3
+  rangoMovimientoCasillas: 5
+  puntosMovimiento: 5
   umbralRiesgoParada: 0.5
   terrenoFavorito: 1
   terrenoPenalizado: 2
-  coste: 1
+  coste: 6
   tipoUnidad: 1
-  puntosAtaque: 2
+  puntosAtaque: 1
   puntosDefensa: 1
-  influenciaTropaActual: 5
+  influenciaTropaActual: 7
   esAtaque: 0
-  alcanceAtaque: 1
-  tipoAtaque: 1
+  alcanceAtaque: 5
+  tipoAtaque: 3
   radioDeOido: 6
   defensaBase: 5
