@@ -4,17 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-// =========================================================================
-//  COLA DE ORDENES
-//  Una orden es una instruccion concreta para UNA unidad. La cola las guarda
-//  en orden (FIFO) y las ejecuta fase a fase:
-//     - Mover / Conquistar  -> se ejecutan en la fase de MOVIMIENTO
-//     - Atacar              -> se ejecuta en la fase de ATAQUE (declara el ataque)
-//  Quien decide QUE ordenes encolar es independiente de la cola: puede ser el
-//  jugador, el Behaviour Tree o, como ahora, el agente de Q-Learning (QLearningIA).
-// =========================================================================
-
-public enum TipoOrden { Mover, Atacar, Conquistar }
+public enum TipoOrden { Mover, Atacar, Conquistar, Perseguir }
 
 public enum EstadoOrden { Pendiente, Completada, Fallida }
 
@@ -22,8 +12,8 @@ public class OrdenUnidad
 {
     public readonly TipoOrden tipo;
     public readonly Unidad unidad;
-    public readonly HexCelda destino;      // Mover / Conquistar
-    public readonly Unidad objetivo;       // Atacar
+    public readonly HexCelda destino;      // Mover / Conquistar / Perseguir (objetivo estrategico, puede estar lejos)
+    public readonly Unidad objetivo;       // Atacar / Perseguir
 
     public EstadoOrden estado = EstadoOrden.Pendiente;
     public string motivoFallo = "";
@@ -42,15 +32,18 @@ public class OrdenUnidad
     public static OrdenUnidad Mover(Unidad unidad, HexCelda destino) => new OrdenUnidad(TipoOrden.Mover, unidad, destino, null);
     public static OrdenUnidad Conquistar(Unidad unidad, HexCelda bandera) => new OrdenUnidad(TipoOrden.Conquistar, unidad, bandera, null);
     public static OrdenUnidad Atacar(Unidad unidad, Unidad objetivo) => new OrdenUnidad(TipoOrden.Atacar, unidad, null, objetivo);
+    public static OrdenUnidad Perseguir(Unidad unidad, Unidad enemigo) => new OrdenUnidad(TipoOrden.Perseguir, unidad, enemigo.CeldaActual, enemigo);
 
     public override string ToString()
     {
         string quien = unidad != null ? unidad.name.Replace("(Clone)", "").Trim() : "?";
+        string obj = objetivo != null ? objetivo.name.Replace("(Clone)", "").Trim() : "?";
         switch (tipo)
         {
             case TipoOrden.Atacar:
-                string obj = objetivo != null ? objetivo.name.Replace("(Clone)", "").Trim() : "?";
                 return $"{quien}: ATACAR a {obj}";
+            case TipoOrden.Perseguir:
+                return $"{quien}: PERSEGUIR a {obj}";
             case TipoOrden.Conquistar:
                 return destino != null ? $"{quien}: CONQUISTAR ({destino.q},{destino.r})" : $"{quien}: CONQUISTAR";
             default:
@@ -66,7 +59,7 @@ public class ColaOrdenes
     public int Count => ordenes.Count;
     public IReadOnlyList<OrdenUnidad> Ordenes => ordenes;
 
-    /// <summary>Se dispara cuando una orden termina (bien o mal). Lo usa el agente para saber que ha pasado.</summary>
+    /// <summary>Se dispara cuando una orden termina (bien o mal).</summary>
     public event Action<OrdenUnidad> OnOrdenTerminada;
 
     public void Encolar(OrdenUnidad orden)
@@ -95,7 +88,7 @@ public class ColaOrdenes
     /// En Movimiento se mueven antes las unidades mas cercanas a su destino (dejan sitio a las de detras).
     /// Espera a que cada orden termine antes de pasar a la siguiente.
     /// </summary>
-    public IEnumerator EjecutarFase(FaseTurno fase, float pausaEntreOrdenes)
+    public IEnumerator EjecutarFase(FaseTurno fase, Dictionary<Vector2Int, HexCelda> mapa, float pausaEntreOrdenes)
     {
         List<OrdenUnidad> pendientes = ordenes
             .Where(o => o.estado == EstadoOrden.Pendiente && o.Fase == fase)
@@ -109,7 +102,7 @@ public class ColaOrdenes
 
         foreach (OrdenUnidad orden in pendientes)
         {
-            yield return Ejecutar(orden);
+            yield return Ejecutar(orden, mapa);
             OnOrdenTerminada?.Invoke(orden);
 
             if (pausaEntreOrdenes > 0f) yield return new WaitForSeconds(pausaEntreOrdenes);
@@ -128,7 +121,7 @@ public class ColaOrdenes
     // Ejecucion de cada tipo de orden
     // ------------------------------------------------------------------
 
-    private IEnumerator Ejecutar(OrdenUnidad orden)
+    private IEnumerator Ejecutar(OrdenUnidad orden, Dictionary<Vector2Int, HexCelda> mapa)
     {
         Unidad u = orden.unidad;
         if (u == null || u.EstaMuerta)
@@ -141,7 +134,8 @@ public class ColaOrdenes
         {
             case TipoOrden.Mover:
             case TipoOrden.Conquistar:
-                yield return EjecutarMovimiento(orden);
+            case TipoOrden.Perseguir:
+                yield return EjecutarMovimiento(orden, mapa);
                 break;
 
             case TipoOrden.Atacar:
@@ -150,34 +144,58 @@ public class ColaOrdenes
         }
     }
 
-    private IEnumerator EjecutarMovimiento(OrdenUnidad orden)
+    /// <summary>
+    /// 1. DIJKSTRA elige donde TERMINAR este turno: una casilla de ataque si persigue a un enemigo
+    ///    que tiene a tiro, o la mejor casilla en direccion al destino (puede ser quedarse quieta).
+    /// 2. A* busca el camino mas seguro hasta esa casilla.
+    /// 3. Si el camino seguro no llega (cuesta demasiados puntos), se usa el camino de Dijkstra.
+    /// La casilla se calcula al ejecutar la orden, con las unidades anteriores ya movidas.
+    /// </summary>
+    private IEnumerator EjecutarMovimiento(OrdenUnidad orden, Dictionary<Vector2Int, HexCelda> mapa)
     {
         Unidad u = orden.unidad;
-        HexCelda destino = orden.destino;
-
-        if (destino == null) { Fallar(orden, "sin destino"); yield break; }
 
         while (u.EnMovimiento) yield return null;
 
-        // Ya esta en el destino: la orden se cumple sin hacer nada
-        if (u.CeldaActual == destino)
+        if (u.CeldaActual == null || orden.destino == null || mapa == null) { Fallar(orden, "sin destino"); yield break; }
+        if (u.PuntosDisponibles() <= 0) { Fallar(orden, "sin puntos de movimiento"); yield break; }
+
+        HexCelda destino = orden.destino;
+        HexCelda llegada = null;
+
+        if (orden.tipo == TipoOrden.Perseguir && orden.objetivo != null && !orden.objetivo.EstaMuerta)
+        {
+            destino = orden.objetivo.CeldaActual;
+            llegada = DijkstraHex.ObtenerCasillaDeAtaque(u, orden.objetivo, mapa);
+        }
+
+        if (llegada == null)
+        {
+            llegada = DijkstraHex.ObtenerMejorCasillaDestino(u, destino, mapa, incluirQuedarse: true);
+        }
+
+        if (llegada == null) { Fallar(orden, "no hay camino"); yield break; }
+
+        // Quedarse quieta ya es lo mejor
+        if (llegada == u.CeldaActual)
         {
             orden.estado = EstadoOrden.Completada;
             yield break;
         }
 
-        if (u.PuntosDisponibles() <= 0) { Fallar(orden, "sin puntos de movimiento"); yield break; }
+        Dictionary<HexCelda, InfoRutaHex> rutas = DijkstraHex.RutasAlcanzablesTurno(u, mapa);
+        if (!rutas.ContainsKey(llegada)) { Fallar(orden, "no hay camino"); yield break; }
 
-        // A* esquiva el riesgo de los mapas de influencia y la unidad avanza hasta donde le lleguen los puntos
-        List<HexCelda> camino = u.CaminoParcialHacia(destino);
-        if (camino == null || camino.Count < 2) { Fallar(orden, "no hay camino"); yield break; }
-
-        if (u.MoverPorCamino(camino))
+        List<HexCelda> camino = u.CaminoParcialHacia(llegada);
+        if (camino.Count < 2 || camino[camino.Count - 1] != llegada)
         {
-            while (u.EnMovimiento) yield return null;
+            camino = DijkstraHex.ReconstruirCamino(u.CeldaActual, llegada, rutas);
         }
 
-        // Cumplida si ha llegado; si solo se ha acercado, cuenta como completada (ha avanzado lo que podia)
+        if (!u.MoverPorCamino(camino)) { Fallar(orden, "no se pudo mover"); yield break; }
+        while (u.EnMovimiento) yield return null;
+
+        // Completada: ha avanzado hacia el destino todo lo que podia este turno
         orden.estado = EstadoOrden.Completada;
     }
 
