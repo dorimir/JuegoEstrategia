@@ -15,7 +15,8 @@ public class MonedasYBanderas : MonoBehaviour
 
     [Header("Textos de la UI")]
     [SerializeField] private TextMeshProUGUI textoMonedas;
-    [SerializeField] private TextMeshProUGUI textoBanderas;
+    [SerializeField] private TextMeshProUGUI textoBanderas;           // banderas del jugador
+    [SerializeField] private TextMeshProUGUI textoBanderasEnemigas;   // banderas de la IA
     [SerializeField] private TextMeshProUGUI textoPuntosAliado;
     [SerializeField] private TextMeshProUGUI textoPuntosEnemigo;
 
@@ -23,6 +24,11 @@ public class MonedasYBanderas : MonoBehaviour
     [SerializeField] private Sprite spriteBanderaAzul;   // conquistada por el jugador
     [Tooltip("Opcional. Si esta vacio, la bandera de la IA se ve con el dibujo original tintado de rojo")]
     [SerializeField] private Sprite spriteBanderaRoja;   // conquistada por la IA
+
+    [Header("Bandera central (opcional)")]
+    [Tooltip("Si estan vacios, la bandera central conserva su propio dibujo al ser conquistada")]
+    [SerializeField] private Sprite spriteBanderaCentralAzul;
+    [SerializeField] private Sprite spriteBanderaCentralRoja;
 
     [Header("Victoria")]
     [SerializeField] private int puntosParaGanar = 20;
@@ -146,7 +152,8 @@ public class MonedasYBanderas : MonoBehaviour
     {
         SpriteRenderer dibujo = DibujoBandera(celda);
         if (dibujo == null) return;
-        if (spriteBanderaAzul != null) dibujo.sprite = spriteBanderaAzul;
+        Sprite azul = EsCentral(celda) ? spriteBanderaCentralAzul : spriteBanderaAzul;
+        if (azul != null) dibujo.sprite = azul;
         dibujo.color = Color.white;   // quitar el tinte rojo si antes era de la IA
     }
 
@@ -156,9 +163,10 @@ public class MonedasYBanderas : MonoBehaviour
         SpriteRenderer dibujo = DibujoBandera(celda);
         if (dibujo == null) return;
 
-        if (spriteBanderaRoja != null)
+        Sprite roja = EsCentral(celda) ? spriteBanderaCentralRoja : spriteBanderaRoja;
+        if (roja != null)
         {
-            dibujo.sprite = spriteBanderaRoja;
+            dibujo.sprite = roja;
             dibujo.color = Color.white;
         }
         else
@@ -166,6 +174,11 @@ public class MonedasYBanderas : MonoBehaviour
             if (spritesOriginales.TryGetValue(celda, out Sprite original)) dibujo.sprite = original;
             dibujo.color = Color.red;
         }
+    }
+
+    private bool EsCentral(HexCelda celda)
+    {
+        return celda.terreno == TipoTerreno.BanderaCentral;
     }
 
     private SpriteRenderer DibujoBandera(HexCelda celda)
@@ -194,6 +207,7 @@ public class MonedasYBanderas : MonoBehaviour
     {
         if (textoMonedas != null) textoMonedas.text = GetMonedas(0).ToString();
         if (textoBanderas != null) textoBanderas.text = banderasConquistadas.FindAll(c => c.propietario == Propietario.Jugador).Count.ToString();
+        if (textoBanderasEnemigas != null) textoBanderasEnemigas.text = banderasConquistadas.FindAll(c => c.propietario == Propietario.IA).Count.ToString();
         if (textoPuntosAliado != null) textoPuntosAliado.text = GetPuntos(0).ToString();
         if (textoPuntosEnemigo != null) textoPuntosEnemigo.text = GetPuntos(1).ToString();
     }

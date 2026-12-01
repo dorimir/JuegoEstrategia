@@ -517,7 +517,7 @@ MonoBehaviour:
           m_ObjectArgumentAssemblyTypeName: 
           m_IntArgument: 0
           m_FloatArgument: 0
-          m_StringArgument: UITest
+          m_StringArgument: MergedScene (MovimientoUnidad & UITest)
           m_BoolArgument: 0
         m_CallState: 2
 --- !u!114 &965683525

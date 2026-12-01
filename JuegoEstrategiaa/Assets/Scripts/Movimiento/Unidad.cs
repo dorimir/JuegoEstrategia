@@ -401,7 +401,8 @@ public class Unidad : MonoBehaviour
             ignorarUnidades: false, bloquearTodasUnidades: true, maxPasos: rangoMovimientoCasillas);
         foreach (HexCelda c in rutas.Keys)
         {
-            if (c != celdaActual && EnCelda(c) == null) destinos.Add(c);
+            // No se puede terminar el movimiento sobre un cuartel (se puede pasar por encima)
+            if (c != celdaActual && EnCelda(c) == null && c.terreno != TipoTerreno.Cuartel) destinos.Add(c);
         }
         return destinos;
     }
@@ -414,7 +415,9 @@ public class Unidad : MonoBehaviour
     {
         if (tablero == null) tablero = FindFirstObjectByType<HexGridGenerator>();
         if (tablero == null || celdaActual == null) return new HashSet<HexCelda>();
-        return new HashSet<HexCelda>(DijkstraHex.ObtenerCasillasAlcanzablesTurno(this, tablero.ObtenerMapaCeldas()));
+        HashSet<HexCelda> alcanzables = new HashSet<HexCelda>(DijkstraHex.ObtenerCasillasAlcanzablesTurno(this, tablero.ObtenerMapaCeldas()));
+        alcanzables.RemoveWhere(c => c.terreno == TipoTerreno.Cuartel); // no se puede terminar sobre un cuartel
+        return alcanzables;
     }
 
     /// <summary>
@@ -743,6 +746,13 @@ public class Unidad : MonoBehaviour
     public bool MoverPorCamino(List<HexCelda> camino)
     {
         if (enMovimiento || camino == null || camino.Count < 2) return false;
+
+        // Red de seguridad: si el camino acaba en un cuartel, la unidad se para en la casilla anterior
+        while (camino.Count >= 2 && camino[camino.Count - 1].terreno == TipoTerreno.Cuartel)
+        {
+            camino = camino.GetRange(0, camino.Count - 1);
+        }
+        if (camino.Count < 2) return false;
 
         StartCoroutine(RecorrerCamino(camino));
         return true;

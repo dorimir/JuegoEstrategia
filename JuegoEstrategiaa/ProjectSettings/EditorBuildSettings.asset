@@ -9,6 +9,9 @@ EditorBuildSettings:
     path: Assets/Scenes/UIScenes/MainMenu.unity
     guid: 39033a53e28ecb944adfcb2be6b9b582
   - enabled: 1
+    path: Assets/Scenes/MergedScene (MovimientoUnidad & UITest).unity
+    guid: 77f62c107c1753f42b136a38dbe0c51a
+  - enabled: 1
     path: Assets/Scenes/UIScenes/UITest.unity
     guid: a830be0d6762a494ea8d23a89c2ae856
   - enabled: 1

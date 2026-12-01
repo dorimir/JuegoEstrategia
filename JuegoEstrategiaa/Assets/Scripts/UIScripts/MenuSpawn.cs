@@ -32,7 +32,7 @@ public class MenuSpawn : MonoBehaviour
 
         foreach (HexCelda vecina in HexGridUtils.ObtenerVecinos(coordenada, tablero.ObtenerMapaCeldas()))
         {
-            bool libre = vecina.costeMovimiento < 999 && Unidad.EnCelda(vecina) == null;
+            bool libre = vecina.costeMovimiento < 999 && Unidad.EnCelda(vecina) == null && vecina.terreno != TipoTerreno.Cuartel;
             if (libre)
             {
                 celdasDisponibles.Add(vecina);
@@ -50,7 +50,7 @@ public class MenuSpawn : MonoBehaviour
         {
             foreach (HexCelda celda in celdasValidas)
             {
-                if (celda != null && celda.costeMovimiento < 999 && Unidad.EnCelda(celda) == null)
+                if (celda != null && celda.costeMovimiento < 999 && Unidad.EnCelda(celda) == null && celda.terreno != TipoTerreno.Cuartel)
                 {
                     celdasDisponibles.Add(celda);
                     celda.EstablecerEnRango(true);
