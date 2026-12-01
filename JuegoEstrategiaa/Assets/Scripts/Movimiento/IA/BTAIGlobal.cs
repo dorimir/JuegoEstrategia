@@ -161,6 +161,7 @@ public class BTAIGlobal : MonoBehaviour
     private Unidad objetivoAlcanzable;
     private readonly HashSet<Unidad> escoltas = new HashSet<Unidad>();  // Protectores que han respondido a la campana
     private readonly HashSet<Unidad> capturadores = new HashSet<Unidad>();
+    private readonly Dictionary<Unidad, HexCelda> puestoDefensa = new Dictionary<Unidad, HexCelda>(); // bandera o aliado que defiende cada unidad
     private readonly HashSet<HexCelda> banderasReservadas = new HashSet<HexCelda>();
     private readonly Dictionary<Unidad, int> danioPosible = new Dictionary<Unidad, int>(); // dano que puedo sumar sobre cada enemigo
     private Unidad objetivoConjunto;
@@ -393,6 +394,7 @@ public class BTAIGlobal : MonoBehaviour
         objetivoAlcanzable = null;
         escoltas.Clear();
         capturadores.Clear();
+        puestoDefensa.Clear();
         banderasReservadas.Clear();
         danioPosible.Clear();
         objetivoConjunto = null;
@@ -669,6 +671,7 @@ public class BTAIGlobal : MonoBehaviour
 
             Unidad invasor = invasores.Count > 0 ? EnemigoMasCercano(u, invasores) : null;
             Dar(u, invasor != null ? OrdenUnidad.Perseguir(u, invasor) : OrdenUnidad.Mover(u, bandera), Orden.DefenderEstructuras);
+            puestoDefensa[u] = bandera;
             asignadas++;
         }
 
@@ -696,8 +699,20 @@ public class BTAIGlobal : MonoBehaviour
         }
         if (aliadoEnPeligro == null) return false;
 
-        // Campana: los Protectores aliados que la oyen y llegan corren solos junto a el (UnidadSecundaria)
-        UnidadSecundaria.ActivarCampanaPeligro(aliadoEnPeligro);
+        // Campana: los Protectores LIBRES que la oyen y llegan corren solos junto a el (UnidadSecundaria).
+        // Los que ya tienen orden (capturar, defender una bandera) no la dejan: esa prioridad va antes.
+        List<Unidad> libresAntes = UnidadesLibres();
+        UnidadSecundaria.ActivarCampanaPeligro(aliadoEnPeligro, libresAntes.Contains);
+
+        // Los Protectores que han acudido ya estan ocupados (escoltas): se apuntan para que nadie mas les de orden
+        foreach (Unidad u in libresAntes)
+        {
+            if (u.EnMovimiento)
+            {
+                ordenes[u] = Orden.DefenderTropas;
+                puestoDefensa[u] = aliadoEnPeligro.CeldaActual;
+            }
+        }
 
         // Del resto, solo se acercan las que pueden ponerse a su lado este turno (Dijkstra, P7)
         HashSet<Unidad> llegan = new HashSet<Unidad>(DijkstraHex.ObtenerAliadosQueLleganAAyudar(aliadoEnPeligro, mapa));
@@ -705,6 +720,7 @@ public class BTAIGlobal : MonoBehaviour
         {
             if (u == aliadoEnPeligro || !llegan.Contains(u)) continue;
             Dar(u, OrdenUnidad.Mover(u, aliadoEnPeligro.CeldaActual), Orden.DefenderTropas);
+            puestoDefensa[u] = aliadoEnPeligro.CeldaActual;
         }
         return true;
     }
@@ -897,6 +913,10 @@ public class BTAIGlobal : MonoBehaviour
             bool cae = mato || entreTodos >= CombateManager.CalcularResistencia(enemigo);
             if (muero && !cae) continue;
             if (!cae && capturadores.Contains(unidadActual)) continue;   // solo deja su bandera para rematar
+
+            // Quien defiende una bandera o a un aliado no abandona su puesto: solo ataca a enemigos cerca de el
+            if (puestoDefensa.TryGetValue(unidadActual, out HexCelda puesto)
+                && Distancia(enemigo.CeldaActual, puesto) > radioZonaBanderas) continue;
 
             float puntuacion = (cae ? 10f : 0f) - (muero ? 5f : 0f) + miAtaque - suAtaque;
             if (puntuacion > mejorPuntuacion)

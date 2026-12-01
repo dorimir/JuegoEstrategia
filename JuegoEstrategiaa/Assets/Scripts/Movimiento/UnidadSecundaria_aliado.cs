@@ -46,8 +46,12 @@ public class UnidadSecundaria : Unidad
 
     // ---------- Campana ----------
 
-    /// <summary>Avisa a todos los Protectores aliados de la unidad que toca la campana.</summary>
-    public static void ActivarCampanaPeligro(Unidad unidadQueAlerta)
+    /// <summary>
+    /// Avisa a los Protectores aliados de la unidad que toca la campana.
+    /// puedeResponder (opcional): filtra quien puede acudir; la IA lo usa para que no acudan
+    /// los Protectores que ya tienen otra orden este turno (capturar o defender una bandera).
+    /// </summary>
+    public static void ActivarCampanaPeligro(Unidad unidadQueAlerta, System.Predicate<Unidad> puedeResponder = null)
     {
         if (unidadQueAlerta == null) return;
 
@@ -59,7 +63,8 @@ public class UnidadSecundaria : Unidad
             if (unidad is UnidadSecundaria protector
                 && protector.EsProtector
                 && protector != unidadQueAlerta
-                && protector.jugadorId == unidadQueAlerta.jugadorId)
+                && protector.jugadorId == unidadQueAlerta.jugadorId
+                && (puedeResponder == null || puedeResponder(protector)))
             {
                 protector.AccionDefensaGrupal(unidadQueAlerta);
             }
