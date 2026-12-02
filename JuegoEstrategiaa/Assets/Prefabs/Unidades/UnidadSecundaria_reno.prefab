@@ -110,7 +110,7 @@ MonoBehaviour:
   pesoTropas: 5
   pesoEstructuras: 2
   tablero: {fileID: 0}
-  velocidad: 2
+  velocidad: 5
   coordenadaInicial: {x: 0, y: 0}
   rangoMovimientoCasillas: 4
   puntosMovimiento: 6

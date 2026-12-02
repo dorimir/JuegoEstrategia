@@ -117,7 +117,7 @@ MonoBehaviour:
   umbralRiesgoParada: 0.5
   terrenoFavorito: 1
   terrenoPenalizado: 2
-  coste: 6
+  coste: 5
   tipoUnidad: 1
   puntosAtaque: 1
   puntosDefensa: 1

@@ -63,7 +63,8 @@ public class Unidad : MonoBehaviour
 
     // Precio segun el poder de la unidad (recalcular si se cambian sus estadisticas):
     //   poder = 2*ataque + defensa + (rangoMovimiento - 2)/2 + (alcance - 1) + (si es Protector: defensaBase/5)
-    //   coste = max(1, redondear(poder) - 2)
+    //   coste = max(1, redondear(poder) - 4)
+    // (-4 y no -2 desde que subieron ataque y defensa: asi con las monedas iniciales ya se puede comprar)
     [Header("Coste de la unidad")]
     [Tooltip("Ver la formula en el comentario de arriba: el precio sigue al poder de la unidad.")]
     [SerializeField] private int coste = 0;

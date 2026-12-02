@@ -306,8 +306,9 @@ public static class DijkstraHex
     /// (Con todos sus puntos del turno; puede repartirlos en varios desplazamientos, así que el rango no limita aquí.)
     /// - Una casilla ocupada (por ejemplo, mi unidad sobre mi bandera) también cuenta si el enemigo puede llegar junto a ella.
     /// - contarAtaque: cuenta además las casillas que el enemigo puede atacar desde donde llega (su alcance de ataque).
+    /// - sumarAtaque: en vez de contar enemigos (1 por enemigo), suma su ATAQUE: el daño que pueden hacer en esa casilla.
     /// </summary>
-    public static Dictionary<HexCelda, int> CalcularMapaPeligroEnemigo(Propietario miBando, Dictionary<Vector2Int, HexCelda> mapaCeldas, bool contarAtaque = false)
+    public static Dictionary<HexCelda, int> CalcularMapaPeligroEnemigo(Propietario miBando, Dictionary<Vector2Int, HexCelda> mapaCeldas, bool contarAtaque = false, bool sumarAtaque = false)
     {
         Dictionary<HexCelda, int> amenazas = new Dictionary<HexCelda, int>();
         foreach (HexCelda c in mapaCeldas.Values) if (c != null) amenazas[c] = 0;
@@ -335,9 +336,10 @@ public static class DijkstraHex
                 }
             }
 
-            // Cada enemigo suma 1 como máximo por casilla
+            // Cada enemigo cuenta una sola vez por casilla: 1, o su ataque si sumarAtaque
+            int valor = sumarAtaque ? CombateManager.CalcularAtaque(u) : 1;
             foreach (HexCelda c in amenazadas)
-                if (amenazas.ContainsKey(c)) amenazas[c]++;
+                if (amenazas.ContainsKey(c)) amenazas[c] += valor;
         }
 
         return amenazas;
