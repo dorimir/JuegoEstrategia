@@ -297,7 +297,26 @@ public class BTAIGlobal : MonoBehaviour
         // De momento la IA global la mueve directamente con MoverHacia.
         foreach (KeyValuePair<Unidad, HexCelda> par in porCercania)
         {
-            yield return MoverHacia(par.Key, par.Value);   // [SUSTITUIR POR LA IA POR UNIDAD]
+            if (ArbolDecisionIA.Instancia.Activo)
+            {
+                // IA por unidad: el arbol de decision (ID3) decide que hace con su orden y su destino
+                string nombreOrden = ordenes.TryGetValue(par.Key, out Orden ordenDeLaUnidad) ? ordenDeLaUnidad.ToString() : "Ninguna";
+                yield return ArbolDecisionIA.Instancia.EjecutarMovimiento(par.Key, par.Value, nombreOrden, mapa);
+            }
+            else
+            {
+                yield return MoverHacia(par.Key, par.Value);   // [SUSTITUIR POR LA IA POR UNIDAD]
+            }
+        }
+
+        // Las unidades sin orden tambien deciden con el arbol (atacar, replegarse o mantener)
+        if (ArbolDecisionIA.Instancia.Activo)
+        {
+            foreach (Unidad unidadSinOrden in MisUnidades())
+            {
+                if (destinos.ContainsKey(unidadSinOrden)) continue;
+                yield return ArbolDecisionIA.Instancia.EjecutarMovimiento(unidadSinOrden, null, "Ninguna", mapa);
+            }
         }
 
         yield return new WaitForSeconds(pausaAccion);
@@ -319,6 +338,9 @@ public class BTAIGlobal : MonoBehaviour
         {
             atacanteActual = u;
             if (!AtacanteDisponible()) continue;
+
+            // Arbol de decision (ID3): solo ataca la unidad cuyo arbol ha decidido ATACAR
+            if (ArbolDecisionIA.Instancia.Activo && !ArbolDecisionIA.Instancia.DebeAtacar(u)) continue;
             Unidad objetivo = ElegirObjetivoDeAtaque();
             if (objetivo != null) TurnManager.Instancia.DeclararAtaque(u, objetivo);
         }
