@@ -832,10 +832,8 @@ public class TurnManager : MonoBehaviour
 
         // Recursos del jugador
         int monedas = ObtenerMonedas(JugadorActual);
-        int madera = ObtenerRecurso(JugadorActual, TipoRecurso.Madera);
-        int oro = ObtenerRecurso(JugadorActual, TipoRecurso.Oro);
-        int comida = ObtenerRecurso(JugadorActual, TipoRecurso.Comida);
-        GUILayout.Label($"💰 Monedas: {monedas} | 🌲 Madera: {madera} | ⛏️ Oro: {oro} | 🍞 Comida: {comida}");
+        // Madera, oro y comida no se usan para nada en el juego: solo se muestran las monedas
+        GUILayout.Label($"Monedas: {monedas}");
 
         GUILayout.Space(4);
 
