@@ -199,10 +199,10 @@ public class BTAIGlobal : MonoBehaviour
                 new HojaBT(ElegirCuartelMenosAmenazado)),
 
             new SelectorBT(                                     // ? Elegir tipo de unidad
-                RamaNecesidad(CuartelElegidoTieneEnemigos,  Unidad.TipoUnidad.AltoRangoMovimiento),
-                RamaNecesidad(BajaInfluenciaDeTropas,       Unidad.TipoUnidad.Protector),
-                RamaNecesidad(HayBanderaMiaEnPeligro,       Unidad.TipoUnidad.AltoAlcance),
-                RamaNecesidad(BajaInfluenciaDeEstructuras,  Unidad.TipoUnidad.AltoRangoMovimiento),
+                RamaNecesidad(CuartelElegidoTieneEnemigos, Unidad.TipoUnidad.AltoRangoMovimiento),
+                RamaNecesidad(BajaInfluenciaDeTropas, Unidad.TipoUnidad.Protector),
+                RamaNecesidad(HayBanderaMiaEnPeligro, Unidad.TipoUnidad.AltoAlcance),
+                RamaNecesidad(BajaInfluenciaDeEstructuras, Unidad.TipoUnidad.AltoRangoMovimiento),
                 new SelectorBT(                                 // sin necesidad concreta: una al azar
                     new SecuenciaBT(
                         new HojaBT(PuedoPagarMasDeUnaUnidad),
@@ -214,10 +214,10 @@ public class BTAIGlobal : MonoBehaviour
         // unidades libres que de verdad necesita (p. ej. defender una bandera: solo las que llegan a tiempo)
         // y el resto pasa a la siguiente prioridad. Asi no van todas las unidades a una misma bandera.
         arbolEstrategia = new SecuenciaBT(
-            new SiempreExitoBT(new SecuenciaBT(new HojaBT(HayBanderaMiaEnPeligro),         new HojaBT(OrdenDefenderEstructuras))),
-            new SiempreExitoBT(new SecuenciaBT(new HojaBT(BajaInfluenciaDeTropas),         new HojaBT(OrdenDefenderTropas))),
+            new SiempreExitoBT(new SecuenciaBT(new HojaBT(HayBanderaMiaEnPeligro), new HojaBT(OrdenDefenderEstructuras))),
+            new SiempreExitoBT(new SecuenciaBT(new HojaBT(BajaInfluenciaDeTropas), new HojaBT(OrdenDefenderTropas))),
             new SiempreExitoBT(new SecuenciaBT(new HojaBT(TengoMasInfluenciaQueElEnemigo), new HojaBT(OrdenAtacar))),
-            new SiempreExitoBT(new SecuenciaBT(new HojaBT(HayBanderasParaCapturar),        new HojaBT(OrdenCapturarBanderas))),
+            new SiempreExitoBT(new SecuenciaBT(new HojaBT(HayBanderasParaCapturar), new HojaBT(OrdenCapturarBanderas))),
             new SiempreExitoBT(new HojaBT(OrdenAvanzarBanderaCentral))
         );
     }
@@ -250,6 +250,7 @@ public class BTAIGlobal : MonoBehaviour
 
             // Igual que el jugador: se "pulsa" el cuartel (se iluminan sus casillas) y luego la unidad
             if (MenuSpawn.Instancia != null) MenuSpawn.Instancia.AbrirParaIA(casillasLibresCuartel, celdaSpawn);
+            if (CamaraControl.Instancia != null) CamaraControl.Instancia.EnfocarAccionIA(celdaSpawn.transform.position);
             yield return new WaitForSeconds(pausaAccion);
 
             int monedasAntes = Monedas();
@@ -331,6 +332,10 @@ public class BTAIGlobal : MonoBehaviour
         foreach (Unidad u in MisUnidades())
         {
             IAUnidad(u).EjecutarTurnoAtaque();
+            if (TurnManager.Instancia != null && TurnManager.Instancia.TieneAtaqueDeclarado(u))
+            {
+                yield return new WaitForSeconds(0.6f);
+            }
         }
 
         // Informe final de las misiones de este turno: el arbol lo lee en el turno siguiente
@@ -765,6 +770,33 @@ public class BTAIGlobal : MonoBehaviour
         ordenes[u] = ordenDada;
     }
 
+    /// <summary>Componente de IA individual de la unidad (lo crea si no venia en el prefab).</summary>
+    private static UtilityAIUnidad IAUnidad(Unidad u)
+    {
+        UtilityAIUnidad ia = u.GetComponent<UtilityAIUnidad>();
+        return ia != null ? ia : u.gameObject.AddComponent<UtilityAIUnidad>();
+    }
+
+    private void RecogerInformes()
+    {
+        foreach (Unidad u in MisUnidades()) informes[u] = IAUnidad(u).Informe;
+    }
+
+    private string ResumenInformes()
+    {
+        Dictionary<EstadoMision, int> cuenta = new Dictionary<EstadoMision, int>();
+        foreach (Unidad u in MisUnidades())
+        {
+            if (!informes.TryGetValue(u, out InformeMision inf) || inf.estado == EstadoMision.SinMision) continue;
+            cuenta.TryGetValue(inf.estado, out int n);
+            cuenta[inf.estado] = n + 1;
+        }
+        if (cuenta.Count == 0) return "sin misiones activas";
+        List<string> partes = new List<string>();
+        foreach (var kv in cuenta) partes.Add($"{kv.Key}: {kv.Value}");
+        return string.Join(", ", partes);
+    }
+
     /// <summary>
     /// ¿Puede la unidad ponerse a 'distanciaMax' casillas (o menos) del objetivo ESTE turno?
     /// Dijkstra con sus puntos de movimiento y su rango; las unidades bloquean el paso.
@@ -793,49 +825,7 @@ public class BTAIGlobal : MonoBehaviour
     }
 
     // =====================================================================
-    // 6. ENLACE CON LA IA POR UNIDAD (UtilityAIUnidad)
-    // =====================================================================
-
-    /// <summary>La IA de la unidad (se le anade la primera vez que hace falta).</summary>
-    private static UtilityAIUnidad IAUnidad(Unidad u)
-    {
-        UtilityAIUnidad ia = u.GetComponent<UtilityAIUnidad>();
-        if (ia == null) ia = u.gameObject.AddComponent<UtilityAIUnidad>();
-        return ia;
-    }
-
-    /// <summary>Copia en la pizarra el informe de mision de cada unidad viva (las muertas desaparecen).</summary>
-    private void RecogerInformes()
-    {
-        informes.Clear();
-        foreach (Unidad u in MisUnidades())
-        {
-            InformeMision informe = IAUnidad(u).Informe;
-            if (informe.estado != EstadoMision.SinMision) informes[u] = informe;
-        }
-    }
-
-    /// <summary>Resumen para la consola: cuantas misiones estan en proceso, cumplidas o fallidas.</summary>
-    private string ResumenInformes()
-    {
-        if (informes.Count == 0) return "ninguna unidad tiene mision";
-        Dictionary<EstadoMision, int> cuenta = new Dictionary<EstadoMision, int>();
-        List<string> fallos = new List<string>();
-        foreach (var kv in informes)
-        {
-            cuenta.TryGetValue(kv.Value.estado, out int n);
-            cuenta[kv.Value.estado] = n + 1;
-            if (kv.Value.estado == EstadoMision.Fallo) fallos.Add($"{kv.Key.name} ({kv.Value.motivo})");
-        }
-        List<string> partes = new List<string>();
-        foreach (var kv in cuenta) partes.Add($"{kv.Key}: {kv.Value}");
-        string texto = string.Join(", ", partes);
-        if (fallos.Count > 0) texto += ". Fallos: " + string.Join("; ", fallos);
-        return texto;
-    }
-
-    // =====================================================================
-    // 7. CONSULTAS DEL TABLERO
+    // 6. CONSULTAS DEL TABLERO
     // =====================================================================
 
     private Propietario MiPropietario() => jugadorId == 0 ? Propietario.Jugador : Propietario.IA;
@@ -966,25 +956,28 @@ public class BTAIGlobal : MonoBehaviour
 
     /// <summary>
     /// La bandera que menos PUNTOS DE MOVIMIENTO le cuesta a la unidad (Dijkstra, P9),
-    /// restando preferenciaBanderaEnemiga a las del enemigo. Las que no tienen camino no cuentan.
-    /// Usa el INFORME de la IA por unidad del turno anterior: si su mision con esa bandera fallo, no
-    /// vuelve a mandarla alli; si iba de camino, la prefiere (constanciaMision) para no cambiar de objetivo.
+    /// restando preferenciaBanderaEnemiga a las del enemigo y constanciaMision si la unidad ya
+    /// iba de camino a ella (informe EnProceso de la IA por unidad). Las que no tienen camino no cuentan.
     /// </summary>
     private HexCelda MejorBanderaPara(Unidad u, List<HexCelda> banderas)
     {
         Propietario enemigo = PropietarioEnemigo();
+        HexCelda destinoAnterior = null;
+        if (informes.TryGetValue(u, out InformeMision inf)
+            && inf.orden == Orden.CapturarBanderas && inf.estado == EstadoMision.EnProceso)
+        {
+            destinoAnterior = inf.destino;
+        }
+
         HexCelda mejor = null;
         int mejorPuntuacion = int.MaxValue;
         foreach (HexCelda b in banderas)
         {
             int puntos = PuntosHasta(u, b);
             if (puntos == int.MaxValue) continue;
-            int puntuacion = puntos - (b.propietario == enemigo ? preferenciaBanderaEnemiga : 0);
-            if (informes.TryGetValue(u, out InformeMision informe) && informe.destino == b)
-            {
-                if (informe.estado == EstadoMision.Fallo) continue;
-                if (informe.estado == EstadoMision.EnProceso) puntuacion -= constanciaMision;
-            }
+            int puntuacion = puntos
+                - (b.propietario == enemigo ? preferenciaBanderaEnemiga : 0)
+                - (b == destinoAnterior ? constanciaMision : 0);
             if (puntuacion < mejorPuntuacion) { mejorPuntuacion = puntuacion; mejor = b; }
         }
         return mejor;

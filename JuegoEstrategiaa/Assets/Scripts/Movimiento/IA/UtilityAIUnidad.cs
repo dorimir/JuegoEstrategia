@@ -195,7 +195,15 @@ public class UtilityAIUnidad : MonoBehaviour
             if (camino != null && camino.Count >= 2 && unidad.MoverPorCamino(camino))
             {
                 Debug.Log($"<color=cyan>[IA Tropa - {unidad.name}]</color> Orden: {ordenActual} -> va a ({mejorCasilla.q},{mejorCasilla.r}) (utilidad {mejorUtilidad:0.00}: {factores}).");
+
+                // Cámara sigue y hace zoom sobre la tropa de la IA mientras se mueve
+                if (CamaraControl.Instancia != null)
+                    CamaraControl.Instancia.SeguirUnidadIA(unidad.transform);
+
                 while (unidad.EnMovimiento) yield return null;
+
+                if (CamaraControl.Instancia != null)
+                    CamaraControl.Instancia.DetenerSeguimientoIA();
             }
         }
 
@@ -313,6 +321,13 @@ public class UtilityAIUnidad : MonoBehaviour
 
         if (objetivo != null)
         {
+            // Cámara enfoca y hace zoom en el punto medio del combate
+            if (CamaraControl.Instancia != null)
+            {
+                Vector3 puntoCombate = (unidad.transform.position + objetivo.transform.position) * 0.5f;
+                CamaraControl.Instancia.EnfocarAccionIA(puntoCombate);
+            }
+
             Debug.Log($"<color=orange>[IA Tropa - {unidad.name}]</color> Orden: {ordenActual} -> ataca a {objetivo.name} (utilidad {utilidad:0.00}).");
             TurnManager.Instancia.DeclararAtaque(unidad, objetivo);
             if (ordenActual == OrdenTactica.Atacar) Informar(EstadoMision.Exito, $"ataca a {objetivo.name}");
