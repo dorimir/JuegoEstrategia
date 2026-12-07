@@ -11621,6 +11621,12 @@ MonoBehaviour:
   usarLimites: 1
   limiteMin: {x: -20, y: -20}
   limiteMax: {x: 20, y: 20}
+  volverAInicioEnTurnoIA: 1
+  volverAInicioAlAcabarTurnoIA: 1
+  restaurarZoomInicial: 1
+  suavizadoEnfoqueAutomatico: 5
+  seguirAccionesIA: 1
+  factorZoomAccionIA: 0.6
 --- !u!1 &914489458
 GameObject:
   m_ObjectHideFlags: 0
