@@ -8,7 +8,7 @@ using UnityEngine;
 // 2. Las monedas las reparte el TurnManager al empezar cada ronda, segun las banderas de cada uno.
 // 3. CONDICION DE VICTORIA (al final de cada turno, despues del combate). Gana quien cumpla UNA de las dos:
 //    - Tropas: mas del 70 % de las unidades vivas del tablero (solo a partir de la ronda 4).
-//    - Banderas: mas del 80 % de las banderas del mapa. La central vale 2: 12 en total, hacen falta 10.
+//    - Banderas: mas del 80 % de las banderas del mapa. La central vale 2 (con 9 normales: 11 en total, hacen falta 9).
 //    Empate (uno cumple tropas y el otro banderas a la vez): gana el de las banderas.
 //    Sustituye a la regla anterior (el primero que llegaba a 20 puntos).
 public class MonedasYBanderas : MonoBehaviour
@@ -19,8 +19,12 @@ public class MonedasYBanderas : MonoBehaviour
     [SerializeField] private TextMeshProUGUI textoMonedas;
     [SerializeField] private TextMeshProUGUI textoBanderas;           // banderas del jugador
     [SerializeField] private TextMeshProUGUI textoBanderasEnemigas;   // banderas de la IA
-    [SerializeField] private TextMeshProUGUI textoPuntosAliado;
-    [SerializeField] private TextMeshProUGUI textoPuntosEnemigo;
+    [SerializeField] private TextMeshProUGUI textoPuntosAliado;      // "Contador": % de tropas del jugador
+    [SerializeField] private TextMeshProUGUI textoPuntosEnemigo;     // "Contador": % de tropas de la IA
+    [Tooltip("Etiqueta de las tropas: que son los porcentajes del Contador y cuanto hace falta para ganar")]
+    [SerializeField] private TextMeshProUGUI textoObjetivoTropas;
+    [Tooltip("Etiqueta de las banderas: cuantas hacen falta para ganar")]
+    [SerializeField] private TextMeshProUGUI textoObjetivoBanderas;
 
     [Header("Banderas")]
     [SerializeField] private Sprite spriteBanderaAzul;   // conquistada por el jugador
@@ -281,13 +285,32 @@ public class MonedasYBanderas : MonoBehaviour
         return true;
     }
 
+    /// <summary>Banderas (ponderadas) que hacen falta para ganar: el primer entero MAYOR que el 80 % del total.</summary>
+    private int BanderasParaGanar(int total)
+    {
+        return Mathf.FloorToInt(total * fraccionBanderasParaGanar) + 1;
+    }
+
+    // Los textos usan los mismos recuentos que la condicion de victoria, asi la UI y la regla nunca se contradicen
     private void ActualizarTextos()
     {
         if (textoMonedas != null) textoMonedas.text = GetMonedas(0).ToString();
-        if (textoBanderas != null) textoBanderas.text = banderasConquistadas.FindAll(c => c.propietario == Propietario.Jugador).Count.ToString();
-        if (textoBanderasEnemigas != null) textoBanderasEnemigas.text = banderasConquistadas.FindAll(c => c.propietario == Propietario.IA).Count.ToString();
-        // Los antiguos textos de puntos muestran ahora el porcentaje de tropas de cada uno (condicion de victoria)
+
+        // Banderas: ponderadas (la central vale 2) sobre el total del mapa
+        ContarBanderas(out int totalBanderas, out int banderasJugador, out int banderasIA);
+        if (textoBanderas != null) textoBanderas.text = $"{banderasJugador}/{totalBanderas}";
+        if (textoBanderasEnemigas != null) textoBanderasEnemigas.text = $"{banderasIA}/{totalBanderas}";
+        if (textoObjetivoBanderas != null)
+            textoObjetivoBanderas.text = $"Banderas: gana con {BanderasParaGanar(totalBanderas)}\n(la central vale 2)";
+
+        // Tropas: % de las unidades vivas del tablero (el antiguo contador de puntos)
         if (textoPuntosAliado != null) textoPuntosAliado.text = Mathf.RoundToInt(FraccionTropas(0) * 100) + "%";
         if (textoPuntosEnemigo != null) textoPuntosEnemigo.text = Mathf.RoundToInt(FraccionTropas(1) * 100) + "%";
+        if (textoObjetivoTropas != null)
+        {
+            int ronda = TurnManager.Instancia != null ? TurnManager.Instancia.NumeroTurno : 1;
+            string cuando = ronda >= rondaMinimaVictoriaTropas ? "" : $" (desde la ronda {rondaMinimaVictoriaTropas})";
+            textoObjetivoTropas.text = $"Tropas: gana con más del {Mathf.RoundToInt(fraccionTropasParaGanar * 100)} %{cuando}";
+        }
     }
 }
