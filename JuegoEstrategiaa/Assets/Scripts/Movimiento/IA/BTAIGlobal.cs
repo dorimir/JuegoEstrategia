@@ -64,9 +64,6 @@ public class BTAIGlobal : MonoBehaviour
     [SerializeField] private int radioZonaBanderas = 2;
     [Tooltip("Una bandera esta en peligro si el riesgo del mapa de influencia de tropas (0..1) en su zona supera este valor.")]
     [Range(0f, 1f)] [SerializeField] private float umbralRiesgoBandera = 0.5f;
-    [Tooltip("Zona del cuartel = el cuartel y las casillas a esta distancia (el enemigo la puede atacar el proximo turno). " +
-             "1 = las casillas junto al cuartel, donde aparece la unidad nueva. Con 3 casi siempre esta amenazada (el mapa es pequeno).")]
-    [SerializeField] private int radioZonaCuartel = 1;
     [Tooltip("Baja influencia de tropas: Protectores que quiere tener antes de reclutar Alto Alcance.")]
     [SerializeField] private int maxProtectores = 2;
     [Tooltip("Baja influencia de estructuras: unidades Alto RM que quiere tener antes de reclutar Alto Alcance.")]
@@ -114,13 +111,6 @@ public class BTAIGlobal : MonoBehaviour
                     new CondicionBT("¿Existe al menos un cuartel sin ningun enemigo al lado?", HayCuartelSinEnemigoAlLado),
                     new AccionBT("Elegir uno de esos cuarteles", ElegirCuartelSinEnemigoAlLado),
                     new SelectorBT("Elegir y reclutar tipo de unidad",
-                        new SecuenciaBT("Zona del cuartel amenazada",
-                            new CondicionBT("¿Algun enemigo puede atacar la zona del cuartel elegido el proximo turno?", ZonaDelCuartelAmenazada),
-                            new SelectorBT("?",
-                                new SecuenciaBT("->",
-                                    new CondicionBT("¿Puedo pagar una unidad tipo Alto RM?", () => PuedoPagarUnidadDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento)),
-                                    new AccionBT("Reclutar una unidad tipo Alto RM", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento), "la zona del cuartel esta amenazada"))),
-                                new AccionBT("Ahorrar: ir a la fase de movimiento", () => IrAFase(FaseTurno.Reclutamiento, "ahorra: necesita una unidad Alto RM y aun no le llega")))),
                         new SecuenciaBT("Baja influencia de tropas",
                             new CondicionBT("¿Mi equipo tiene baja influencia de tropas frente al enemigo?", BajaInfluenciaDeTropas),
                             new SelectorBT("?",
@@ -386,18 +376,6 @@ public class BTAIGlobal : MonoBehaviour
         HexCelda segura = DijkstraHex.ObtenerCasillaReclutamientoMasSegura(cuartel, MiPropietario(), pizarra.mapa);
         pizarra.celdaSpawn = (segura != null && libres.Contains(segura)) ? segura : libres[0];
         return true;
-    }
-
-    /// <summary>¿Algun enemigo puede atacar alguna casilla de la zona del cuartel elegido el proximo turno? (Dijkstra con alcance de ataque)</summary>
-    private bool ZonaDelCuartelAmenazada()
-    {
-        if (pizarra.cuartelElegido == null) return false;
-        Dictionary<HexCelda, int> danio = MapaDanioEnemigo();
-        foreach (HexCelda c in HexGridUtils.ObtenerCasillasEnRango(pizarra.cuartelElegido, radioZonaCuartel, pizarra.mapa))
-        {
-            if (c != null && danio.TryGetValue(c, out int d) && d > 0) return true;
-        }
-        return false;
     }
 
     /// <summary>Cuantas unidades vivas de ese tipo tiene mi equipo.</summary>
