@@ -67,8 +67,10 @@ public class BTAIGlobal : MonoBehaviour
     [Tooltip("Zona del cuartel = el cuartel y las casillas a esta distancia (el enemigo la puede atacar el proximo turno). " +
              "1 = las casillas junto al cuartel, donde aparece la unidad nueva. Con 3 casi siempre esta amenazada (el mapa es pequeno).")]
     [SerializeField] private int radioZonaCuartel = 1;
-    [Tooltip("Maximo de unidades tipo Protector que recluta la IA.")]
-    [SerializeField] private int maxProtectores = 3;
+    [Tooltip("Baja influencia de tropas: Protectores que quiere tener antes de reclutar Alto Alcance.")]
+    [SerializeField] private int maxProtectores = 2;
+    [Tooltip("Baja influencia de estructuras: unidades Alto RM que quiere tener antes de reclutar Alto Alcance.")]
+    [SerializeField] private int maxAltoMovimiento = 2;
     [Tooltip("Preferencia por robar banderas del enemigo: cuentan como si estuvieran estas casillas mas cerca (efecto doble: yo gano y el pierde).")]
     [SerializeField] private int preferenciaBanderaEnemiga = 2;
     [Tooltip("Informe de la IA por unidad: una unidad que iba de camino a una bandera la prefiere (cuenta como si estuviera estas casillas mas cerca), para no cambiar de objetivo cada turno.")]
@@ -121,17 +123,28 @@ public class BTAIGlobal : MonoBehaviour
                                 new AccionBT("Ahorrar: ir a la fase de movimiento", () => IrAFase(FaseTurno.Reclutamiento, "ahorra: necesita una unidad Alto RM y aun no le llega")))),
                         new SecuenciaBT("Baja influencia de tropas",
                             new CondicionBT("¿Mi equipo tiene baja influencia de tropas frente al enemigo?", BajaInfluenciaDeTropas),
-                            new CondicionBT("¿Tengo menos de 3 unidades tipo Protector?", TengoMenosProtectoresQueElMaximo),
-                            new CondicionBT("¿Puedo pagar una unidad tipo Protector?", () => PuedoPagarUnidadDeTipo(Unidad.TipoUnidad.Protector)),
-                            new AccionBT("Reclutar una unidad tipo Protector", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.Protector), "baja influencia de tropas"))),
-                        new SecuenciaBT("Baja influencia de estructuras",
-                            new CondicionBT("¿Mi equipo tiene baja influencia de estructuras frente al enemigo?", BajaInfluenciaDeEstructuras),
-                            new CondicionBT("¿Puedo pagar una unidad tipo Alto RM?", () => PuedoPagarUnidadDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento)),
-                            new AccionBT("Reclutar una unidad tipo Alto RM", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento), "baja influencia de estructuras"))),
+                            new SelectorBT("?",
+                                new SecuenciaBT("->",
+                                    new CondicionBT("¿Tengo menos de 2 unidades tipo Protector?", () => CuantasTengoDeTipo(Unidad.TipoUnidad.Protector) < maxProtectores),
+                                    new CondicionBT("¿Puedo pagar una unidad tipo Protector?", () => PuedoPagarUnidadDeTipo(Unidad.TipoUnidad.Protector)),
+                                    new AccionBT("Reclutar una unidad tipo Protector", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.Protector), "baja influencia de tropas"))),
+                                new SecuenciaBT("->",
+                                    new CondicionBT("¿Puedo pagar una unidad tipo Alto Alcance?", () => PuedoPagarUnidadDeTipo(Unidad.TipoUnidad.AltoAlcance)),
+                                    new AccionBT("Reclutar una unidad tipo Alto Alcance", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.AltoAlcance), "baja influencia de tropas (ya tiene sus protectores)"))))),
                         new SecuenciaBT("Banderas mias alcanzables por el enemigo",
                             new CondicionBT("¿Hay enemigos que pueden llegar a una bandera mia el proximo turno?", EnemigosPuedenLlegarABanderaMia),
                             new CondicionBT("¿Puedo pagar una unidad tipo Alto Alcance?", () => PuedoPagarUnidadDeTipo(Unidad.TipoUnidad.AltoAlcance)),
                             new AccionBT("Reclutar una unidad tipo Alto Alcance", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.AltoAlcance), "el enemigo puede llegar a una bandera mia"))),
+                        new SecuenciaBT("Baja influencia de estructuras",
+                            new CondicionBT("¿Mi equipo tiene baja influencia de estructuras frente al enemigo?", BajaInfluenciaDeEstructuras),
+                            new SelectorBT("?",
+                                new SecuenciaBT("->",
+                                    new CondicionBT("¿Tengo menos de 2 unidades tipo Alto RM?", () => CuantasTengoDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento) < maxAltoMovimiento),
+                                    new CondicionBT("¿Puedo pagar una unidad tipo Alto RM?", () => PuedoPagarUnidadDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento)),
+                                    new AccionBT("Reclutar una unidad tipo Alto RM", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento), "baja influencia de estructuras"))),
+                                new SecuenciaBT("->",
+                                    new CondicionBT("¿Puedo pagar una unidad tipo Alto Alcance?", () => PuedoPagarUnidadDeTipo(Unidad.TipoUnidad.AltoAlcance)),
+                                    new AccionBT("Reclutar una unidad tipo Alto Alcance", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.AltoAlcance), "baja influencia de estructuras (ya tiene sus Alto RM)"))))),
                         new SelectorBT("Sin necesidad concreta",
                             new SecuenciaBT("->",
                                 new CondicionBT("¿Puedo pagar mas de una unidad?", PuedoPagarMasDeUnaUnidad),
@@ -387,11 +400,12 @@ public class BTAIGlobal : MonoBehaviour
         return false;
     }
 
-    private bool TengoMenosProtectoresQueElMaximo()
+    /// <summary>Cuantas unidades vivas de ese tipo tiene mi equipo.</summary>
+    private int CuantasTengoDeTipo(Unidad.TipoUnidad tipo)
     {
         int n = 0;
-        foreach (Unidad u in MisUnidades()) if (u.Tipo == Unidad.TipoUnidad.Protector) n++;
-        return n < maxProtectores;
+        foreach (Unidad u in MisUnidades()) if (u.Tipo == tipo) n++;
+        return n;
     }
 
     /// <summary>¿Algun enemigo puede llegar a una de mis banderas en su proximo turno? (Dijkstra)</summary>

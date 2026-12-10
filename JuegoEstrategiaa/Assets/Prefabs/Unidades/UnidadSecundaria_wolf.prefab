@@ -113,7 +113,7 @@ MonoBehaviour:
   velocidad: 6
   coordenadaInicial: {x: 0, y: 0}
   rangoMovimientoCasillas: 5
-  puntosMovimiento: 8
+  puntosMovimiento: 4
   umbralRiesgoParada: 0.5
   terrenoFavorito: 1
   terrenoPenalizado: 2
