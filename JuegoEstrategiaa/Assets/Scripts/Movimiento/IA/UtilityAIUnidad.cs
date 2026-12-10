@@ -12,6 +12,12 @@ using UnityEngine;
 //    - Ataque: puntua cada enemigo atacable (tambien 0..1) y declara el mejor si supera un umbral.
 //    - Informe: al final deja el estado de su mision (en proceso / exito / fallo) para la IA global.
 //
+//  Cada TIPO de unidad tiene su PERFIL de pesos (Inspector), asi cada tipo se comporta distinto.
+//  En el movimiento hay un VETO: nunca elige una casilla donde moriria si tiene otra donde no.
+//  Si le sobran puntos, hace mas desplazamientos (mientras la nueva casilla mejore).
+//  Puede CAMBIAR DE OBJETIVO: si va a capturar/avanzar y tiene cerca una bandera propia amenazada,
+//  compara las utilidades y puede pasar a defenderla (lo dice en su informe para la IA global).
+//
 //  Coordinacion entre unidades (orden Atacar): el dano que las unidades anteriores ya PLANEAN hacer
 //  a cada enemigo se comparte en la pizarra (danioPlaneado), para no mandar a varias a rematar al
 //  mismo enemigo que ya va a morir (overkill).
@@ -27,6 +33,10 @@ public struct InformeMision
     public HexCelda destino;
     public EstadoMision estado;
     public string motivo;
+    /// <summary>La unidad cambio de objetivo por su cuenta (orden = la nueva; ordenRecibida = la que le dio el arbol).</summary>
+    public bool cambioObjetivo;
+    public UtilityAIUnidad.OrdenTactica ordenRecibida;
+    public HexCelda destinoRecibido;
 }
 
 [RequireComponent(typeof(Unidad))]
@@ -57,21 +67,103 @@ public class UtilityAIUnidad : MonoBehaviour
         }
     }
 
-    [Header("Pesos del movimiento por orden (Utility AI)")]
-    [SerializeField] private PesosMovimiento pesosAtacar = new PesosMovimiento(0.25f, 0.20f, 0.10f, 0.45f);
-    [SerializeField] private PesosMovimiento pesosDefenderEstructuras = new PesosMovimiento(0.25f, 0.25f, 0.15f, 0.35f);
-    [SerializeField] private PesosMovimiento pesosDefenderTropas = new PesosMovimiento(0.30f, 0.20f, 0.10f, 0.40f);
-    [SerializeField] private PesosMovimiento pesosCapturar = new PesosMovimiento(0.40f, 0.20f, 0.05f, 0.35f);
-    [SerializeField] private PesosMovimiento pesosAvanzar = new PesosMovimiento(0.45f, 0.25f, 0.10f, 0.20f);
+    /// <summary>Pesos de las 4 consideraciones del ataque (se normalizan para que sumen 1).</summary>
+    [System.Serializable]
+    public struct PesosAtaque
+    {
+        [Tooltip("Matar al enemigo (o cuanto dano le hace).")] public float matar;
+        [Tooltip("Lo que vale el enemigo (ataque + resistencia) frente a lo que valgo yo.")] public float valor;
+        [Tooltip("No recibir mucho dano en el contraataque.")] public float seguridad;
+        [Tooltip("Es el enemigo de mi mision (o el que planee atacar al moverme).")] public float mision;
 
+        public PesosAtaque(float matar, float valor, float seguridad, float mision)
+        {
+            this.matar = matar; this.valor = valor; this.seguridad = seguridad; this.mision = mision;
+        }
+    }
+
+    /// <summary>
+    /// PERFIL de un tipo de unidad: sus pesos para cada orden, para el ataque y su caracter.
+    /// Cada tipo tiene el suyo, asi se comportan de forma distinta (sugerencia del profesor).
+    /// </summary>
+    [System.Serializable]
+    public class PerfilUtilidad
+    {
+        [Header("Movimiento: pesos por orden")]
+        public PesosMovimiento atacar;
+        public PesosMovimiento defenderEstructuras;
+        public PesosMovimiento defenderTropas;
+        public PesosMovimiento capturar;
+        public PesosMovimiento avanzar;
+
+        [Header("Ataque")]
+        public PesosAtaque ataque;
+        [Tooltip("Utilidad minima (0..1) para que la unidad decida atacar.")]
+        [Range(0f, 1f)] public float umbralAtaque;
+        [Tooltip("Si va a morir en el contraataque, solo ataca si mata y su valor no supera este multiplo del valor del enemigo.")]
+        [Range(0f, 4f)] public float agresividad;
+
+        [Header("Cambiar de objetivo")]
+        [Tooltip("Cuanto le importa una bandera propia amenazada (0..1). Se multiplica por el riesgo de la bandera; " +
+                 "si supera lo que vale seguir con su orden, la unidad cambia a defenderla.")]
+        [Range(0f, 1f)] public float reaccionDefensa;
+    }
+
+    [Header("Perfiles por tipo de unidad (Utility AI)")]
+    [Tooltip("Alto rango de movimiento: rapida, va a por los objetivos (mas cercania y tactico) y es agresiva.")]
+    [SerializeField] private PerfilUtilidad perfilAltoMovimiento = new PerfilUtilidad
+    {
+        atacar = new PesosMovimiento(0.25f, 0.15f, 0.10f, 0.50f),
+        defenderEstructuras = new PesosMovimiento(0.30f, 0.20f, 0.10f, 0.40f),
+        defenderTropas = new PesosMovimiento(0.35f, 0.15f, 0.10f, 0.40f),
+        capturar = new PesosMovimiento(0.45f, 0.15f, 0.05f, 0.35f),
+        avanzar = new PesosMovimiento(0.50f, 0.20f, 0.10f, 0.20f),
+        ataque = new PesosAtaque(0.40f, 0.20f, 0.25f, 0.15f),
+        umbralAtaque = 0.25f,
+        agresividad = 2.0f,
+        reaccionDefensa = 0.7f
+    };
+
+    [Tooltip("Alto alcance: fragil, prefiere casillas seguras y con cobertura y no arriesga en el ataque.")]
+    [SerializeField] private PerfilUtilidad perfilAltoAlcance = new PerfilUtilidad
+    {
+        atacar = new PesosMovimiento(0.15f, 0.35f, 0.15f, 0.35f),
+        defenderEstructuras = new PesosMovimiento(0.20f, 0.35f, 0.15f, 0.30f),
+        defenderTropas = new PesosMovimiento(0.25f, 0.30f, 0.15f, 0.30f),
+        capturar = new PesosMovimiento(0.35f, 0.30f, 0.10f, 0.25f),
+        avanzar = new PesosMovimiento(0.35f, 0.35f, 0.15f, 0.15f),
+        ataque = new PesosAtaque(0.30f, 0.20f, 0.40f, 0.10f),
+        umbralAtaque = 0.30f,
+        agresividad = 1.2f,
+        reaccionDefensa = 0.9f
+    };
+
+    [Tooltip("Protector: aguanta, busca terreno con defensa y estar con sus aliados; es el que mas reacciona para defender.")]
+    [SerializeField] private PerfilUtilidad perfilProtector = new PerfilUtilidad
+    {
+        atacar = new PesosMovimiento(0.25f, 0.15f, 0.20f, 0.40f),
+        defenderEstructuras = new PesosMovimiento(0.20f, 0.15f, 0.25f, 0.40f),
+        defenderTropas = new PesosMovimiento(0.25f, 0.10f, 0.20f, 0.45f),
+        capturar = new PesosMovimiento(0.40f, 0.15f, 0.15f, 0.30f),
+        avanzar = new PesosMovimiento(0.40f, 0.20f, 0.20f, 0.20f),
+        ataque = new PesosAtaque(0.30f, 0.20f, 0.35f, 0.15f),
+        umbralAtaque = 0.25f,
+        agresividad = 1.5f,
+        reaccionDefensa = 1.0f
+    };
+
+    [Header("Comun a todos los tipos")]
     [Tooltip("Por debajo de esta fraccion de vida la unidad esta herida: el peso de la seguridad se duplica.")]
     [Range(0f, 1f)] [SerializeField] private float umbralHerida = 0.35f;
-
-    [Header("Ataque (Utility AI)")]
-    [Tooltip("Utilidad minima (0..1) para que la unidad decida atacar.")]
-    [Range(0f, 1f)] [SerializeField] private float umbralAtaque = 0.25f;
-    [Tooltip("Si va a morir en el contraataque, solo ataca si mata y su valor no supera este multiplo del valor del enemigo.")]
-    [Range(0f, 4f)] [SerializeField] private float agresividad = 1.8f;
+    [Tooltip("Maximo de desplazamientos por turno (si le sobran puntos de movimiento, sigue moviendose).")]
+    [Range(1, 5)] [SerializeField] private int maxDesplazamientos = 3;
+    [Tooltip("Para hacer otro desplazamiento, la nueva casilla tiene que mejorar la utilidad al menos esto.")]
+    [Range(0f, 0.5f)] [SerializeField] private float mejoraMinimaParaSeguir = 0.05f;
+    [Tooltip("Lo que vale seguir con su orden (0..1), para compararlo con defender una bandera propia amenazada.")]
+    [Range(0f, 1f)] [SerializeField] private float valorSeguirCapturando = 0.5f;
+    [Range(0f, 1f)] [SerializeField] private float valorSeguirAvanzando = 0.35f;
+    [Tooltip("Una bandera propia esta 'cerca' si la unidad puede ponerse a esta distancia de ella este turno.")]
+    [SerializeField] private int radioDefensaBandera = 2;
 
     private Unidad unidad;
     private OrdenTactica ordenActual = OrdenTactica.Ninguna;
@@ -101,8 +193,25 @@ public class UtilityAIUnidad : MonoBehaviour
             orden = orden,
             destino = destino,
             estado = orden == OrdenTactica.Ninguna ? EstadoMision.SinMision : EstadoMision.EnProceso,
-            motivo = orden == OrdenTactica.Ninguna ? "sin orden" : "orden recibida"
+            motivo = orden == OrdenTactica.Ninguna ? "sin orden" : "orden recibida",
+            cambioObjetivo = false,
+            ordenRecibida = orden,
+            destinoRecibido = destino
         };
+    }
+
+    /// <summary>El perfil de pesos de su tipo de unidad.</summary>
+    private PerfilUtilidad Perfil
+    {
+        get
+        {
+            switch (unidad.Tipo)
+            {
+                case Unidad.TipoUnidad.AltoAlcance: return perfilAltoAlcance;
+                case Unidad.TipoUnidad.Protector: return perfilProtector;
+                default: return perfilAltoMovimiento;
+            }
+        }
     }
 
     // =========================================================================
@@ -111,13 +220,18 @@ public class UtilityAIUnidad : MonoBehaviour
 
     /// <param name="danioEnemigo">Dano que el enemigo puede hacer en cada casilla (Dijkstra, calculado una vez por la IA global).</param>
     /// <param name="danioPlaneado">Pizarra compartida: dano que mis unidades ya planean hacer a cada enemigo este turno.</param>
+    /// <param name="banderasAmenazadas">Banderas mias en peligro que aun no tienen defensor, con su riesgo (0..1). Puede ser null.</param>
     public IEnumerator EjecutarTurnoMovimiento(
         Dictionary<Vector2Int, HexCelda> mapa,
         Dictionary<HexCelda, int> danioEnemigo,
-        Dictionary<Unidad, int> danioPlaneado)
+        Dictionary<Unidad, int> danioPlaneado,
+        Dictionary<HexCelda, float> banderasAmenazadas = null)
     {
         if (unidad == null || unidad.EstaMuerta || unidad.EnMovimiento || unidad.CeldaActual == null) yield break;
         if (ordenActual == OrdenTactica.Ninguna) yield break;
+
+        // 0. Mirar alrededor: si hay una bandera mia amenazada cerca, quiza compense mas defenderla que seguir con la orden
+        PensarCambioDeObjetivo(mapa, banderasAmenazadas);
 
         // Coste (puntos de movimiento) de cada casilla hasta el destino de la orden
         Dictionary<HexCelda, InfoRutaHex> rutasObjetivo = objetivoEstrategico != null
@@ -132,7 +246,53 @@ public class UtilityAIUnidad : MonoBehaviour
         }
         int costeAntes = Coste(rutasObjetivo, unidad.CeldaActual);
 
-        // 1. Casillas candidatas: la actual y las alcanzables este turno (Dijkstra), solo si tienen camino al destino
+        // Varios desplazamientos: mientras le queden puntos y la nueva casilla mejore lo bastante (no desperdicia puntos)
+        for (int paso = 0; paso < maxDesplazamientos; paso++)
+        {
+            if (unidad == null || unidad.EstaMuerta || unidad.CeldaActual == null) yield break;
+            if (paso > 0 && (unidad.PuntosDisponibles() <= 0 || MisionCumplida())) break;
+
+            HexCelda mejorCasilla = ElegirCasilla(mapa, rutasObjetivo, danioEnemigo, danioPlaneado,
+                out float mejorUtilidad, out float utilidadQuedarse, out string factores);
+
+            bool merece = mejorCasilla != unidad.CeldaActual
+                && (paso == 0 || mejorUtilidad >= utilidadQuedarse + mejoraMinimaParaSeguir)
+                && (paso == 0 || Coste(rutasObjetivo, mejorCasilla) <= Coste(rutasObjetivo, unidad.CeldaActual));   // no deshacer lo andado
+
+            if (!merece)
+            {
+                if (paso == 0)
+                    Debug.Log($"<color=cyan>[IA Tropa - {unidad.name}]</color> Orden: {ordenActual} -> mantiene posicion en ({unidad.CeldaActual.q},{unidad.CeldaActual.r}) (utilidad {utilidadQuedarse:0.00}).");
+                break;
+            }
+
+            string queDesplazamiento = paso == 0 ? "va a" : $"desplazamiento {paso + 1}: va a";
+            bool seMovio = false;
+            yield return Desplazarse(mejorCasilla, mapa, ok => seMovio = ok);
+            if (!seMovio) break;
+            Debug.Log($"<color=cyan>[IA Tropa - {unidad.name}]</color> Orden: {ordenActual} -> {queDesplazamiento} ({mejorCasilla.q},{mejorCasilla.r}) (utilidad {mejorUtilidad:0.00}: {factores}). Le quedan {unidad.PuntosDisponibles()} puntos.");
+        }
+
+        // 6. Desde donde ha quedado, apunta en la pizarra a quien piensa atacar (para que las siguientes no lo repitan)
+        PlanearAtaque(danioPlaneado);
+
+        // 7. Informe de la mision tras moverse
+        EvaluarMision(rutasObjetivo, costeAntes);
+    }
+
+    /// <summary>
+    /// Puntua la casilla actual y las alcanzables (Dijkstra) y devuelve la mejor.
+    /// VETO: una casilla donde moriria (seguridad 0) queda por debajo de cualquier casilla donde sobrevive;
+    /// solo se elige si TODAS son mortales (entonces, la menos mala).
+    /// </summary>
+    private HexCelda ElegirCasilla(
+        Dictionary<Vector2Int, HexCelda> mapa,
+        Dictionary<HexCelda, InfoRutaHex> rutasObjetivo,
+        Dictionary<HexCelda, int> danioEnemigo,
+        Dictionary<Unidad, int> danioPlaneado,
+        out float mejorUtilidad, out float utilidadQuedarse, out string factores)
+    {
+        // 1. Casillas candidatas: la actual y las alcanzables con los puntos que le quedan, solo si tienen camino al destino
         List<HexCelda> candidatas = new List<HexCelda> { unidad.CeldaActual };
         if (unidad.PuntosDisponibles() > 0)
         {
@@ -156,18 +316,22 @@ public class UtilityAIUnidad : MonoBehaviour
             }
         }
 
-        // 3. Pesos de la orden (si esta herida, la seguridad pesa el doble) normalizados a suma 1
+        // 3. Pesos de la orden segun su tipo (si esta herida, la seguridad pesa el doble) normalizados a suma 1
         PesosMovimiento w = PesosNormalizados();
 
         // 4. Puntuar cada casilla y quedarse con la mejor (a igualdad, la actual: no moverse sin motivo)
         HexCelda mejorCasilla = unidad.CeldaActual;
-        float mejorUtilidad = float.MinValue;
+        mejorUtilidad = float.MinValue;
+        utilidadQuedarse = 0f;
         Vector4 mejoresFactores = Vector4.zero;
 
         foreach (HexCelda celda in candidatas)
         {
             Vector4 f = Consideraciones(celda, rutasObjetivo, costeMin, costeMax, danioEnemigo, danioPlaneado, mapa);
             float utilidad = w.cercania * f.x + w.seguridad * f.y + w.cobertura * f.z + w.tactico * f.w;
+            if (f.y <= 0f) utilidad -= 1f;   // veto: moriria aqui (las utilidades normales van de 0 a 1)
+
+            if (celda == unidad.CeldaActual) utilidadQuedarse = utilidad;
             if (utilidad > mejorUtilidad + 0.0001f)
             {
                 mejorUtilidad = utilidad;
@@ -176,42 +340,84 @@ public class UtilityAIUnidad : MonoBehaviour
             }
         }
 
-        string factores = $"cercania {mejoresFactores.x:0.00}, seguridad {mejoresFactores.y:0.00}, cobertura {mejoresFactores.z:0.00}, tactico {mejoresFactores.w:0.00}";
+        factores = $"cercania {mejoresFactores.x:0.00}, seguridad {mejoresFactores.y:0.00}, cobertura {mejoresFactores.z:0.00}, tactico {mejoresFactores.w:0.00}"
+                   + (mejoresFactores.y <= 0f ? " - todas las casillas son mortales, elige la menos mala" : "");
+        return mejorCasilla;
+    }
 
-        // 5. Moverse (A* con los puntos del turno; si no, el camino de Dijkstra)
-        if (mejorCasilla == unidad.CeldaActual)
+    /// <summary>Un desplazamiento hasta 'destino' (A* con su rango; si no, el camino de Dijkstra). Avisa si se ha movido.</summary>
+    private IEnumerator Desplazarse(HexCelda destino, Dictionary<Vector2Int, HexCelda> mapa, System.Action<bool> alTerminar)
+    {
+        List<HexCelda> camino = unidad.CaminoParcialHacia(destino);
+        if (camino == null || camino.Count < 2)
         {
-            Debug.Log($"<color=cyan>[IA Tropa - {unidad.name}]</color> Orden: {ordenActual} -> mantiene posicion en ({mejorCasilla.q},{mejorCasilla.r}) (utilidad {mejorUtilidad:0.00}: {factores}).");
-        }
-        else
-        {
-            List<HexCelda> camino = unidad.CaminoParcialHacia(mejorCasilla);
-            if (camino == null || camino.Count < 2)
-            {
-                Dictionary<HexCelda, InfoRutaHex> rutas = DijkstraHex.RutasAlcanzablesTurno(unidad, mapa);
-                camino = DijkstraHex.ReconstruirCamino(unidad.CeldaActual, mejorCasilla, rutas);
-            }
-
-            if (camino != null && camino.Count >= 2 && unidad.MoverPorCamino(camino))
-            {
-                Debug.Log($"<color=cyan>[IA Tropa - {unidad.name}]</color> Orden: {ordenActual} -> va a ({mejorCasilla.q},{mejorCasilla.r}) (utilidad {mejorUtilidad:0.00}: {factores}).");
-
-                // Cámara sigue y hace zoom sobre la tropa de la IA mientras se mueve
-                if (CamaraControl.Instancia != null)
-                    CamaraControl.Instancia.SeguirUnidadIA(unidad.transform);
-
-                while (unidad.EnMovimiento) yield return null;
-
-                if (CamaraControl.Instancia != null)
-                    CamaraControl.Instancia.DetenerSeguimientoIA();
-            }
+            Dictionary<HexCelda, InfoRutaHex> rutas = DijkstraHex.RutasAlcanzablesTurno(unidad, mapa);
+            camino = DijkstraHex.ReconstruirCamino(unidad.CeldaActual, destino, rutas);
         }
 
-        // 6. Desde donde ha quedado, apunta en la pizarra a quien piensa atacar (para que las siguientes no lo repitan)
-        PlanearAtaque(danioPlaneado);
+        if (camino == null || camino.Count < 2 || !unidad.MoverPorCamino(camino))
+        {
+            alTerminar(false);
+            yield break;
+        }
 
-        // 7. Informe de la mision tras moverse
-        EvaluarMision(rutasObjetivo, costeAntes);
+        // CÃ¡mara sigue y hace zoom sobre la tropa de la IA mientras se mueve
+        if (CamaraControl.Instancia != null)
+            CamaraControl.Instancia.SeguirUnidadIA(unidad.transform);
+
+        while (unidad.EnMovimiento) yield return null;
+        yield return null;   // un frame para que TurnManager descuente los puntos gastados
+
+        if (CamaraControl.Instancia != null)
+            CamaraControl.Instancia.DetenerSeguimientoIA();
+
+        alTerminar(true);
+    }
+
+    // =========================================================================
+    // 1b. CAMBIAR DE OBJETIVO segun el entorno
+    // =========================================================================
+
+    /// <summary>
+    /// Si la unidad va a capturar o a avanzar y tiene cerca una bandera propia amenazada (sin defensor),
+    /// compara: utilidad de defenderla = riesgo de la bandera x reaccionDefensa (de su tipo)
+    ///           utilidad de seguir   = valorSeguirCapturando / valorSeguirAvanzando.
+    /// Si defender gana, cambia a DefenderEstructuras y lo dice en su informe (la IA global lo lee en la pizarra).
+    /// </summary>
+    private void PensarCambioDeObjetivo(Dictionary<Vector2Int, HexCelda> mapa, Dictionary<HexCelda, float> banderasAmenazadas)
+    {
+        if (banderasAmenazadas == null || banderasAmenazadas.Count == 0) return;
+        if (ordenActual != OrdenTactica.CapturarBanderas && ordenActual != OrdenTactica.AvanzarBanderaCentral) return;
+
+        float valorSeguir = ordenActual == OrdenTactica.CapturarBanderas ? valorSeguirCapturando : valorSeguirAvanzando;
+        List<HexCelda> alcanzables = DijkstraHex.ObtenerCasillasAlcanzablesTurno(unidad, mapa);
+        alcanzables.Add(unidad.CeldaActual);
+
+        HexCelda mejorBandera = null;
+        float mejorUtilidad = valorSeguir;
+        foreach (var kv in banderasAmenazadas)
+        {
+            HexCelda bandera = kv.Key;
+            if (bandera == null) continue;
+
+            bool llega = false;
+            foreach (HexCelda c in alcanzables)
+            {
+                if (c != null && DistanciaHex(c, bandera) <= radioDefensaBandera) { llega = true; break; }
+            }
+            if (!llega) continue;
+
+            float utilidad = Mathf.Clamp01(kv.Value) * Perfil.reaccionDefensa;
+            if (utilidad > mejorUtilidad) { mejorUtilidad = utilidad; mejorBandera = bandera; }
+        }
+        if (mejorBandera == null) return;
+
+        Debug.Log($"<color=cyan>[IA Tropa - {unidad.name}]</color> cambia de objetivo: {ordenActual} -> DefenderEstructuras " +
+                  $"(bandera propia amenazada en ({mejorBandera.q},{mejorBandera.r}); utilidad defender {mejorUtilidad:0.00} > seguir {valorSeguir:0.00}).");
+        ordenActual = OrdenTactica.DefenderEstructuras;
+        objetivoEstrategico = mejorBandera;
+        informe.cambioObjetivo = true;
+        Informar(EstadoMision.EnProceso, "cambia de objetivo: defiende una bandera propia amenazada");
     }
 
     /// <summary>
@@ -275,17 +481,18 @@ public class UtilityAIUnidad : MonoBehaviour
         return new Vector4(cercania, seguridad, cobertura, tactico);
     }
 
-    /// <summary>Pesos de la orden actual; si la unidad esta herida, la seguridad pesa el doble. Siempre suman 1.</summary>
+    /// <summary>Pesos de la orden actual SEGUN SU TIPO; si la unidad esta herida, la seguridad pesa el doble. Siempre suman 1.</summary>
     private PesosMovimiento PesosNormalizados()
     {
+        PerfilUtilidad perfil = Perfil;
         PesosMovimiento p;
         switch (ordenActual)
         {
-            case OrdenTactica.Atacar: p = pesosAtacar; break;
-            case OrdenTactica.DefenderEstructuras: p = pesosDefenderEstructuras; break;
-            case OrdenTactica.DefenderTropas: p = pesosDefenderTropas; break;
-            case OrdenTactica.CapturarBanderas: p = pesosCapturar; break;
-            default: p = pesosAvanzar; break;
+            case OrdenTactica.Atacar: p = perfil.atacar; break;
+            case OrdenTactica.DefenderEstructuras: p = perfil.defenderEstructuras; break;
+            case OrdenTactica.DefenderTropas: p = perfil.defenderTropas; break;
+            case OrdenTactica.CapturarBanderas: p = perfil.capturar; break;
+            default: p = perfil.avanzar; break;
         }
         if (FraccionVida() < umbralHerida) p.seguridad *= 2f;
 
@@ -321,7 +528,7 @@ public class UtilityAIUnidad : MonoBehaviour
 
         if (objetivo != null)
         {
-            // Cámara enfoca y hace zoom en el punto medio del combate
+            // CÃ¡mara enfoca y hace zoom en el punto medio del combate
             if (CamaraControl.Instancia != null)
             {
                 Vector3 puntoCombate = (unidad.transform.position + objetivo.transform.position) * 0.5f;
@@ -340,19 +547,22 @@ public class UtilityAIUnidad : MonoBehaviour
 
     /// <summary>
     /// El enemigo atacable (desde la casilla actual) con mayor utilidad, o null si ninguno pasa el umbral.
-    /// utilidad = 0.35 matar + 0.20 valor del enemigo + 0.30 seguridad propia + 0.15 objetivo de la mision (todo 0..1).
+    /// utilidad = suma ponderada de matar, valor del enemigo, seguridad propia y objetivo de la mision (todo 0..1),
+    /// con los pesos de ataque del perfil de su tipo (en el Inspector).
     /// Cuenta el dano que otros aliados ya han declarado (y, en movimiento, el que planean) sobre cada enemigo.
     /// </summary>
     private Unidad MejorObjetivoDeAtaque(Dictionary<Unidad, int> danioPlaneado, out float mejorUtilidad, out bool habiaEnemigos)
     {
+        PerfilUtilidad perfil = Perfil;
+        PesosAtaque w = PesosAtaqueNormalizados(perfil.ataque);
         Unidad mejor = null;
-        mejorUtilidad = umbralAtaque;
+        mejorUtilidad = perfil.umbralAtaque;
         habiaEnemigos = false;
 
         float valorPropio = CombateManager.CalcularAtaque(unidad) + CombateManager.CalcularResistencia(unidad);
         float multAgresividad = (ordenActual == OrdenTactica.Atacar || ordenActual == OrdenTactica.DefenderEstructuras)
-            ? agresividad
-            : agresividad * 0.65f;
+            ? perfil.agresividad
+            : perfil.agresividad * 0.65f;
 
         foreach (Unidad enemigo in Unidad.Todas)
         {
@@ -377,7 +587,7 @@ public class UtilityAIUnidad : MonoBehaviour
             float seguridad = sim.atacanteMuere ? 0f : 1f - Mathf.Clamp01((float)sim.ataqueDefensor / VidaRestante(unidad));
             float mision = (enemigo == objetivoPlaneado || enemigo.CeldaActual == objetivoEstrategico) ? 1f : 0f;
 
-            float utilidad = 0.35f * matar + 0.20f * valor + 0.30f * seguridad + 0.15f * mision;
+            float utilidad = w.matar * matar + w.valor * valor + w.seguridad * seguridad + w.mision * mision;
             if (utilidad > mejorUtilidad)
             {
                 mejorUtilidad = utilidad;
@@ -398,21 +608,32 @@ public class UtilityAIUnidad : MonoBehaviour
     private void EvaluarMision(Dictionary<HexCelda, InfoRutaHex> rutasObjetivo, int costeAntes)
     {
         if (unidad == null || unidad.EstaMuerta || unidad.CeldaActual == null) return;
-        int dist = objetivoEstrategico != null ? DistanciaHex(unidad.CeldaActual, objetivoEstrategico) : 0;
 
-        bool cumplida;
+        if (MisionCumplida()) Informar(EstadoMision.Exito, "en su puesto");
+        else if (Coste(rutasObjetivo, unidad.CeldaActual) > costeAntes) Informar(EstadoMision.Fallo, "se ha alejado del destino");
+        else Informar(EstadoMision.EnProceso, "de camino");
+    }
+
+    /// <summary>Â¿Ya cumple la orden desde donde esta? (Atacar se decide en la fase de ataque.)</summary>
+    private bool MisionCumplida()
+    {
+        if (unidad == null || unidad.CeldaActual == null) return false;
+        int dist = objetivoEstrategico != null ? DistanciaHex(unidad.CeldaActual, objetivoEstrategico) : 0;
         switch (ordenActual)
         {
             case OrdenTactica.CapturarBanderas:
-            case OrdenTactica.AvanzarBanderaCentral: cumplida = unidad.CeldaActual == objetivoEstrategico; break;
-            case OrdenTactica.DefenderEstructuras: cumplida = dist <= 2; break;
-            case OrdenTactica.DefenderTropas: cumplida = dist <= 1; break;
-            default: cumplida = false; break;   // Atacar: se decide en la fase de ataque
+            case OrdenTactica.AvanzarBanderaCentral: return unidad.CeldaActual == objetivoEstrategico;
+            case OrdenTactica.DefenderEstructuras: return dist <= radioDefensaBandera;
+            case OrdenTactica.DefenderTropas: return dist <= 1;
+            default: return false;
         }
+    }
 
-        if (cumplida) Informar(EstadoMision.Exito, "en su puesto");
-        else if (Coste(rutasObjetivo, unidad.CeldaActual) > costeAntes) Informar(EstadoMision.Fallo, "se ha alejado del destino");
-        else Informar(EstadoMision.EnProceso, "de camino");
+    private static PesosAtaque PesosAtaqueNormalizados(PesosAtaque p)
+    {
+        float suma = p.matar + p.valor + p.seguridad + p.mision;
+        if (suma <= 0f) return new PesosAtaque(0.25f, 0.25f, 0.25f, 0.25f);
+        return new PesosAtaque(p.matar / suma, p.valor / suma, p.seguridad / suma, p.mision / suma);
     }
 
     private void Informar(EstadoMision estado, string motivo)

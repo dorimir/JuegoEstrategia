@@ -14855,8 +14855,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TurnManager
   pausaFaseAutomatica: 0.8
-  monedasBasePorRonda: 1
-  monedasPorBandera: 1
+  monedasBasePorRonda: 2
+  monedasPorBandera: 2
   hudMinimizado: 1
 --- !u!1 &1062929113
 GameObject:
@@ -15416,7 +15416,7 @@ MonoBehaviour:
   spriteBanderaRoja: {fileID: 4574663796395247912, guid: b3f4934ed0d99bb4f8d3841292c4c6a6, type: 3}
   spriteBanderaCentralAzul: {fileID: 0}
   spriteBanderaCentralRoja: {fileID: 0}
-  monedasIniciales: 4
+  monedasIniciales: 20
   puntosParaGanar: 20
 --- !u!114 &1102879145
 MonoBehaviour:

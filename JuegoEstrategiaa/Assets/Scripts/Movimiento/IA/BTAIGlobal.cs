@@ -64,8 +64,9 @@ public class BTAIGlobal : MonoBehaviour
     [SerializeField] private int radioZonaBanderas = 2;
     [Tooltip("Una bandera esta en peligro si el riesgo del mapa de influencia de tropas (0..1) en su zona supera este valor.")]
     [Range(0f, 1f)] [SerializeField] private float umbralRiesgoBandera = 0.5f;
-    [Tooltip("Zona del cuartel = el cuartel y las casillas a esta distancia (el enemigo la puede atacar el proximo turno).")]
-    [SerializeField] private int radioZonaCuartel = 3;
+    [Tooltip("Zona del cuartel = el cuartel y las casillas a esta distancia (el enemigo la puede atacar el proximo turno). " +
+             "1 = las casillas junto al cuartel, donde aparece la unidad nueva. Con 3 casi siempre esta amenazada (el mapa es pequeno).")]
+    [SerializeField] private int radioZonaCuartel = 1;
     [Tooltip("Maximo de unidades tipo Protector que recluta la IA.")]
     [SerializeField] private int maxProtectores = 3;
     [Tooltip("Preferencia por robar banderas del enemigo: cuentan como si estuvieran estas casillas mas cerca (efecto doble: yo gano y el pierde).")]
@@ -420,21 +421,25 @@ public class BTAIGlobal : MonoBehaviour
     }
 
     /// <summary>La mas cara (la mas fuerte) de ese tipo que se puede pagar; null si ninguna.</summary>
-    private Unidad MasCaraDeTipo(Unidad.TipoUnidad tipo)
+    private Unidad MasCaraDeTipo(Unidad.TipoUnidad tipo) => MasCara(u => u.Tipo == tipo);
+
+    private Unidad UnidadMasCara() => MasCara(u => true);
+
+    /// <summary>
+    /// La mas cara de las que cumplen el filtro y se pueden pagar. Si varias cuestan lo mismo,
+    /// una AL AZAR entre ellas (si no, siempre saldria la primera de la lista).
+    /// </summary>
+    private Unidad MasCara(Predicate<Unidad> filtro)
     {
-        Unidad mejor = null;
+        List<Unidad> empatadas = new List<Unidad>();
+        int maxCoste = int.MinValue;
         foreach (Unidad u in UnidadesQuePuedoPagar())
         {
-            if (u.Tipo == tipo && (mejor == null || u.Coste > mejor.Coste)) mejor = u;
+            if (!filtro(u)) continue;
+            if (u.Coste > maxCoste) { maxCoste = u.Coste; empatadas.Clear(); }
+            if (u.Coste == maxCoste) empatadas.Add(u);
         }
-        return mejor;
-    }
-
-    private Unidad UnidadMasCara()
-    {
-        Unidad mejor = null;
-        foreach (Unidad u in UnidadesQuePuedoPagar()) if (mejor == null || u.Coste > mejor.Coste) mejor = u;
-        return mejor;
+        return empatadas.Count > 0 ? empatadas[UnityEngine.Random.Range(0, empatadas.Count)] : null;
     }
 
     /// <summary>
@@ -811,7 +816,8 @@ public class BTAIGlobal : MonoBehaviour
 
     private IEnumerator EjecutarIAUnidad(UtilityAIUnidad ia)
     {
-        yield return ia.EjecutarTurnoMovimiento(pizarra.mapa, MapaDanioEnemigo(), pizarra.danioPlaneado);
+        yield return ia.EjecutarTurnoMovimiento(pizarra.mapa, MapaDanioEnemigo(), pizarra.danioPlaneado,
+                                                BanderasAmenazadas(pizarra.banderasConDefensor));
         ejecucionTerminada = true;
     }
 
@@ -823,11 +829,24 @@ public class BTAIGlobal : MonoBehaviour
         {
             InformeMision informe = IAUnidad(u).Informe;
             pizarra.informes[u] = informe;
+            if (informe.cambioObjetivo) ApuntarCambioDeObjetivo(u, informe);
             Log($"{u.name}: mision {informe.orden} -> {informe.estado} ({informe.motivo}).");
         }
         pizarra.TableroCambiado();
         ActualizarInfluencia();
         return true;
+    }
+
+    /// <summary>
+    /// La unidad cambio de objetivo por su cuenta (Utility AI): la pizarra se actualiza para que el resto del
+    /// arbol lo sepa. Su bandera a capturar queda libre para otra unidad y la bandera que defiende ya tiene defensor.
+    /// </summary>
+    private void ApuntarCambioDeObjetivo(Unidad u, InformeMision informe)
+    {
+        pizarra.Asignar(u, informe.orden, informe.destino);
+        if (informe.destinoRecibido != null) pizarra.banderasEnCaptura.Remove(informe.destinoRecibido);
+        if (informe.orden == Orden.DefenderEstructuras && informe.destino != null) pizarra.banderasConDefensor.Add(informe.destino);
+        Log($"{u.name} cambia su orden {informe.ordenRecibida} por {informe.orden} (destino {informe.destino?.q},{informe.destino?.r}).");
     }
 
     // ---------------- Unidades libres ----------------
@@ -1017,11 +1036,26 @@ public class BTAIGlobal : MonoBehaviour
     /// </summary>
     private HexCelda BanderaMasAmenazada(HashSet<HexCelda> excluir)
     {
-        InfluenceMapManager influencia = InfluenceMapManager.Instancia;
-        if (influencia == null) return null;
-
         HexCelda peor = null;
-        float mayorRiesgo = umbralRiesgoBandera;
+        float mayorRiesgo = 0f;
+        foreach (var kv in BanderasAmenazadas(excluir))
+        {
+            if (kv.Value > mayorRiesgo) { mayorRiesgo = kv.Value; peor = kv.Key; }
+        }
+        return peor;
+    }
+
+    /// <summary>
+    /// Banderas mias cuyo riesgo (mapa de influencia de tropas, 0..1) supera umbralRiesgoBandera, con su riesgo.
+    /// Riesgo de la zona = el mayor riesgo entre la bandera y las casillas a radioZonaBanderas.
+    /// Tambien se le pasa a la IA de cada unidad, para que pueda cambiar de objetivo y defender una.
+    /// </summary>
+    private Dictionary<HexCelda, float> BanderasAmenazadas(HashSet<HexCelda> excluir)
+    {
+        Dictionary<HexCelda, float> amenazadas = new Dictionary<HexCelda, float>();
+        InfluenceMapManager influencia = InfluenceMapManager.Instancia;
+        if (influencia == null) return amenazadas;
+
         foreach (HexCelda bandera in pizarra.mapa.Values)
         {
             if (bandera == null || !EsBandera(bandera) || bandera.propietario != MiPropietario()) continue;
@@ -1033,9 +1067,9 @@ public class BTAIGlobal : MonoBehaviour
                 riesgo = Mathf.Max(riesgo, influencia.RiesgoPara(pizarra.jugadorId, TipoMapaInfluencia.TropasFusionado, c));
             }
 
-            if (riesgo > mayorRiesgo) { mayorRiesgo = riesgo; peor = bandera; }
+            if (riesgo > umbralRiesgoBandera) amenazadas[bandera] = riesgo;
         }
-        return peor;
+        return amenazadas;
     }
 
     /// <summary>
