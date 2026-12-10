@@ -49,7 +49,7 @@ public class UtilityAIUnidad : MonoBehaviour
         DefenderTropas,
         Atacar,
         CapturarBanderas,
-        AvanzarBanderaCentral
+        Avanzar                // hacia la bandera central o hacia el frente (el destino lo da el arbol)
     }
 
     /// <summary>Pesos de las 4 consideraciones del movimiento (se normalizan para que sumen 1).</summary>
@@ -220,7 +220,7 @@ public class UtilityAIUnidad : MonoBehaviour
 
     /// <param name="danioEnemigo">Dano que el enemigo puede hacer en cada casilla (Dijkstra, calculado una vez por la IA global).</param>
     /// <param name="danioPlaneado">Pizarra compartida: dano que mis unidades ya planean hacer a cada enemigo este turno.</param>
-    /// <param name="banderasAmenazadas">Banderas mias en peligro que aun no tienen defensor, con su riesgo (0..1). Puede ser null.</param>
+    /// <param name="banderasAmenazadas">Banderas mias en peligro que aun no tienen defensor, con su prioridad (riesgo x valor). Puede ser null.</param>
     public IEnumerator EjecutarTurnoMovimiento(
         Dictionary<Vector2Int, HexCelda> mapa,
         Dictionary<HexCelda, int> danioEnemigo,
@@ -380,14 +380,14 @@ public class UtilityAIUnidad : MonoBehaviour
 
     /// <summary>
     /// Si la unidad va a capturar o a avanzar y tiene cerca una bandera propia amenazada (sin defensor),
-    /// compara: utilidad de defenderla = riesgo de la bandera x reaccionDefensa (de su tipo)
+    /// compara: utilidad de defenderla = riesgo x valor de la bandera (central = 2) x reaccionDefensa (de su tipo)
     ///           utilidad de seguir   = valorSeguirCapturando / valorSeguirAvanzando.
     /// Si defender gana, cambia a DefenderEstructuras y lo dice en su informe (la IA global lo lee en la pizarra).
     /// </summary>
     private void PensarCambioDeObjetivo(Dictionary<Vector2Int, HexCelda> mapa, Dictionary<HexCelda, float> banderasAmenazadas)
     {
         if (banderasAmenazadas == null || banderasAmenazadas.Count == 0) return;
-        if (ordenActual != OrdenTactica.CapturarBanderas && ordenActual != OrdenTactica.AvanzarBanderaCentral) return;
+        if (ordenActual != OrdenTactica.CapturarBanderas && ordenActual != OrdenTactica.Avanzar) return;
 
         float valorSeguir = ordenActual == OrdenTactica.CapturarBanderas ? valorSeguirCapturando : valorSeguirAvanzando;
         List<HexCelda> alcanzables = DijkstraHex.ObtenerCasillasAlcanzablesTurno(unidad, mapa);
@@ -407,7 +407,8 @@ public class UtilityAIUnidad : MonoBehaviour
             }
             if (!llega) continue;
 
-            float utilidad = Mathf.Clamp01(kv.Value) * Perfil.reaccionDefensa;
+            // kv.Value = prioridad de la bandera = riesgo x valor (la central vale 2)
+            float utilidad = kv.Value * Perfil.reaccionDefensa;
             if (utilidad > mejorUtilidad) { mejorUtilidad = utilidad; mejorBandera = bandera; }
         }
         if (mejorBandera == null) return;
@@ -439,7 +440,13 @@ public class UtilityAIUnidad : MonoBehaviour
         // Seguridad: 1 - (dano que puede recibir alli / vida que le queda)
         int danio = 0;
         if (danioEnemigo != null) danioEnemigo.TryGetValue(celda, out danio);
-        float seguridad = 1f - Mathf.Clamp01((float)danio / VidaRestante(unidad));
+        // Regla "pasar junto a un enemigo": si entra en una casilla junto a enemigos, pierde 1 de defensa por cada uno
+        // (es lo minimo; A* ya intenta que el camino no pase junto a otros). En su propia casilla no se aplica.
+        int perdidaAlEntrar = celda != unidad.CeldaActual ? Unidad.EnemigosVecinos(celda, unidad.jugadorId).Count : 0;
+        int vida = VidaRestante(unidad);
+        float seguridad = perdidaAlEntrar >= vida
+            ? 0f   // moriria al llegar: el veto la descarta
+            : 1f - Mathf.Clamp01((float)danio / (vida - perdidaAlEntrar));
 
         // Cobertura: bonus de defensa del terreno sobre el maximo que cuenta en combate
         int tope = CombateManager.Instancia != null ? Mathf.Max(1, CombateManager.Instancia.topeBonoDefensaTerreno) : 2;
@@ -472,7 +479,7 @@ public class UtilityAIUnidad : MonoBehaviour
                 break;
 
             case OrdenTactica.CapturarBanderas:
-            case OrdenTactica.AvanzarBanderaCentral:
+            case OrdenTactica.Avanzar:
                 if (celda == objetivoEstrategico) tactico = 1f;
                 else if (libres > 0 && FraccionVida() > 0.5f) tactico = 0.3f;   // hostigar de camino, si esta sana
                 break;
@@ -621,8 +628,11 @@ public class UtilityAIUnidad : MonoBehaviour
         int dist = objetivoEstrategico != null ? DistanciaHex(unidad.CeldaActual, objetivoEstrategico) : 0;
         switch (ordenActual)
         {
-            case OrdenTactica.CapturarBanderas:
-            case OrdenTactica.AvanzarBanderaCentral: return unidad.CeldaActual == objetivoEstrategico;
+            case OrdenTactica.CapturarBanderas: return unidad.CeldaActual == objetivoEstrategico;
+            case OrdenTactica.Avanzar:
+                // En su destino; o al lado, si otra unidad ya lo ocupa (el frente o el centro ya estan cubiertos)
+                return unidad.CeldaActual == objetivoEstrategico
+                    || (dist <= 1 && objetivoEstrategico != null && Unidad.EnCelda(objetivoEstrategico) != null);
             case OrdenTactica.DefenderEstructuras: return dist <= radioDefensaBandera;
             case OrdenTactica.DefenderTropas: return dist <= 1;
             default: return false;

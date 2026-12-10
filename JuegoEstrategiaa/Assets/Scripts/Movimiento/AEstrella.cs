@@ -9,11 +9,16 @@ using UnityEngine;
 /// - Coste de cada paso = puntos de movimiento que gasta la unidad en esa casilla (Unidad.CosteMovimientoEn)
 ///   + riesgo de los mapas de influencia (0..1, sin negativos) multiplicado por sus pesos.
 ///   Asi el camino elegido evita las zonas dominadas por el enemigo aunque gaste algo mas de puntos.
+/// - Regla "pasar junto a un enemigo": cada enemigo al lado de una casilla suma PesoPasoJuntoEnemigo a su coste
+///   (al entrar ahi, la unidad pierde -1 de ataque y -1 de defensa). Asi A* rodea a los enemigos si puede.
 /// </summary>
 public static class AEstrella
 {
     /// <summary>Activar solo para depurar: escribe en consola el coste de cada casilla con riesgo.</summary>
     public static bool MostrarDepuracion = false;
+
+    /// <summary>Coste extra por cada enemigo junto a una casilla (regla "pasar junto a un enemigo").</summary>
+    public static int PesoPasoJuntoEnemigo = 3;
 
     /// <param name="unidad">Unidad que se mueve: da el coste del terreno para ella. Si es null, se usa el coste base de la casilla.</param>
     /// <param name="maxPasos">Maximo de casillas del camino (el rango de movimiento de la unidad). Sin limite por defecto.
@@ -113,12 +118,14 @@ public static class AEstrella
         int costeTerreno = Mathf.RoundToInt(puntosTerreno * pesoMovimiento);
         int penalizacionTropas = Mathf.RoundToInt(riesgoTropas * pesoTropas);
         int penalizacionEstructuras = Mathf.RoundToInt(riesgoEstructuras * pesoEstructuras);
-        int coste = Mathf.Max(1, costeTerreno + penalizacionTropas + penalizacionEstructuras);
+        int bando = unidad != null ? unidad.jugadorId : jugadorId;
+        int penalizacionPaso = Unidad.EnemigosVecinos(celda, bando).Count * PesoPasoJuntoEnemigo;
+        int coste = Mathf.Max(1, costeTerreno + penalizacionTropas + penalizacionEstructuras + penalizacionPaso);
 
         if (MostrarDepuracion && riesgoTropas > 0f)
         {
             Debug.Log($"[AEstrella] ({celda.q}, {celda.r}) puntos={puntosTerreno} riesgoTropas={riesgoTropas:0.00} " +
-                      $"-> +{penalizacionTropas} | estructuras +{penalizacionEstructuras} | paso={coste}");
+                      $"-> +{penalizacionTropas} | estructuras +{penalizacionEstructuras} | junto a enemigos +{penalizacionPaso} | paso={coste}");
         }
         return coste;
     }

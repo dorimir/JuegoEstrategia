@@ -159,6 +159,11 @@ public class Unidad : MonoBehaviour
 
     /// <summary>Daño marcado este turno (se borra al final del turno, como en Magic).</summary>
     public int DanioMarcado { get; private set; }
+    /// <summary>
+    /// Regla "pasar junto a un enemigo": -1 de ataque por cada enemigo junto al que ha pasado este turno
+    /// (la -1 de defensa se marca como 1 de daño). Se borra al final del turno con el daño.
+    /// </summary>
+    public int PenalizacionAtaque { get; private set; }
     public bool HaAtacado { get; private set; }
     public bool EstaMuerta { get; private set; }
     public bool EnAnimacion { get; private set; }
@@ -492,7 +497,9 @@ public class Unidad : MonoBehaviour
     {
         foreach (Unidad u in Todas)
         {
-            if (u != null) u.DanioMarcado = 0;
+            if (u == null) continue;
+            u.DanioMarcado = 0;
+            u.PenalizacionAtaque = 0;
         }
     }
 
@@ -531,6 +538,7 @@ public class Unidad : MonoBehaviour
         if (EstaMuerta || objetivo.EstaMuerta) return false;
         if (HaAtacado) return false;
         if (objetivo.jugadorId == jugadorId) return false;
+        if (AtaqueEfectivo <= 0) return false;   // regla "pasar junto a un enemigo": con ataque 0 no puede atacar
         return EstaEnAlcance(objetivo.celdaActual);
     }
 
@@ -759,6 +767,46 @@ public class Unidad : MonoBehaviour
         return true;
     }
 
+    // ---------- Regla: pasar junto a un enemigo debilita ----------
+
+    /// <summary>Enemigos vivos de 'bando' que estan junto a (a distancia 1 de) la casilla.</summary>
+    public static List<Unidad> EnemigosVecinos(HexCelda celda, int bando)
+    {
+        List<Unidad> vecinos = new List<Unidad>();
+        if (celda == null) return vecinos;
+        Vector2Int c = new Vector2Int(celda.q, celda.r);
+        foreach (Unidad u in Todas)
+        {
+            if (u == null || u.EstaMuerta || u.jugadorId == bando || u.celdaActual == null) continue;
+            if (HexGridUtils.CalcularDistanciaHex(c, new Vector2Int(u.celdaActual.q, u.celdaActual.r)) == 1) vecinos.Add(u);
+        }
+        return vecinos;
+    }
+
+    /// <summary>
+    /// Al entrar en una casilla: cada enemigo NUEVO a su lado le quita -1 de ataque y -1 de defensa
+    /// (la defensa como 1 de daño, asi muere con la regla de siempre). Devuelve true si ha muerto.
+    /// </summary>
+    private bool AplicarPasoJuntoAEnemigos(HexCelda celda, HashSet<Unidad> yaMePenalizaron)
+    {
+        foreach (Unidad enemigo in EnemigosVecinos(celda, jugadorId))
+        {
+            if (!yaMePenalizaron.Add(enemigo)) continue;
+            PenalizacionAtaque++;
+            RecibirDanio(1);
+            Debug.Log($"[Regla] {name} pasa junto a {enemigo.name}: -1 de ataque y -1 de defensa " +
+                      $"(ataque {AtaqueEfectivo}, vida {Mathf.Max(0, ResistenciaEfectiva - DanioMarcado)}).");
+        }
+
+        if (DebeMorir())
+        {
+            Debug.Log($"[Regla] {name} muere al pasar junto a enemigos (defensa a 0).");
+            Morir();
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>Puntos gastados en el ultimo desplazamiento (TurnManager los descuenta).</summary>
     public int PuntosUltimoMovimiento { get; private set; }
 
@@ -766,9 +814,11 @@ public class Unidad : MonoBehaviour
     {
         enMovimiento = true;
         PuntosUltimoMovimiento = CosteCamino(camino);
+        HashSet<Unidad> yaMePenalizaron = new HashSet<Unidad>();   // cada enemigo cuenta una sola vez por movimiento
 
-        foreach (HexCelda celda in camino)
+        for (int i = 0; i < camino.Count; i++)
         {
+            HexCelda celda = camino[i];
             Vector3 objetivo = celda.transform.position + Vector3.back;
             while (transform.position != objetivo)
             {
@@ -776,6 +826,12 @@ public class Unidad : MonoBehaviour
                 yield return null;
             }
             celdaActual = celda;
+
+            // La casilla de salida no cuenta; cada casilla en la que ENTRA (tambien la de destino) si
+            if (i > 0 && AplicarPasoJuntoAEnemigos(celda, yaMePenalizaron))
+            {
+                yield break;   // ha muerto por el camino (defensa a 0)
+            }
         }
 
         enMovimiento = false;

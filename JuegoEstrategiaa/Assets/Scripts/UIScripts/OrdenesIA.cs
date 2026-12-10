@@ -70,7 +70,7 @@ public class OrdenesIA : MonoBehaviour
             case UtilityAIUnidad.OrdenTactica.DefenderTropas: return "DEFENDER TROPAS";
             case UtilityAIUnidad.OrdenTactica.DefenderEstructuras: return "DEFENDER ESTRUCTURAS";
             case UtilityAIUnidad.OrdenTactica.CapturarBanderas: return "CAPTURAR BANDERA";
-            case UtilityAIUnidad.OrdenTactica.AvanzarBanderaCentral: return "IR A LA BANDERA CENTRAL";
+            case UtilityAIUnidad.OrdenTactica.Avanzar: return "AVANZAR";
             default: return orden.ToString().ToUpper();
         }
     }

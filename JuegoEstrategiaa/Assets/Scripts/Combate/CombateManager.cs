@@ -120,7 +120,7 @@ public class CombateManager : MonoBehaviour
     {
         if (u == null) return 0;
 
-        int ataque = u.PuntosAtaque;
+        int ataque = u.PuntosAtaque - u.PenalizacionAtaque;   // regla "pasar junto a un enemigo"
         HexCelda celda = u.CeldaActual;
         if (celda != null && celda.terreno == u.TerrenoFavorito)
         {

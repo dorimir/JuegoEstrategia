@@ -49,6 +49,8 @@ public class TurnManager : MonoBehaviour
     [Header("Economía y Recursos")]
     [SerializeField] private int monedasBasePorRonda = 1;   // fijas cada ronda
     [SerializeField] private int monedasPorBandera = 1;     // por cada bandera conquistada
+    [Tooltip("Monedas por ronda que da la bandera central a su dueno (regla 3: vale el doble que una bandera normal).")]
+    [SerializeField] private int monedasBanderaCentral = 4;
 
     // Estado del juego
     public int JugadorActual { get; private set; } = 0;
@@ -387,8 +389,9 @@ public class TurnManager : MonoBehaviour
             bool esBandera = celda.terreno == TipoTerreno.Bandera || celda.terreno == TipoTerreno.BanderaCentral;
             if (!esBandera) continue;
 
-            if (celda.propietario == Propietario.Jugador) monedasGanadas[0] += monedasPorBandera;
-            else if (celda.propietario == Propietario.IA) monedasGanadas[1] += monedasPorBandera;
+            int monedas = celda.terreno == TipoTerreno.BanderaCentral ? monedasBanderaCentral : monedasPorBandera;
+            if (celda.propietario == Propietario.Jugador) monedasGanadas[0] += monedas;
+            else if (celda.propietario == Propietario.IA) monedasGanadas[1] += monedas;
         }
 
         // Asignar monedas a cada jugador y actualizar el sistema global

@@ -70,6 +70,8 @@ public class BTAIGlobal : MonoBehaviour
     [SerializeField] private int maxAltoMovimiento = 2;
     [Tooltip("Preferencia por robar banderas del enemigo: cuentan como si estuvieran estas casillas mas cerca (efecto doble: yo gano y el pierde).")]
     [SerializeField] private int preferenciaBanderaEnemiga = 2;
+    [Tooltip("Frente: casilla de mi lado (riesgo de tropas por debajo de esto) con alguna vecina donde domina el enemigo (riesgo por encima).")]
+    [Range(0f, 1f)] [SerializeField] private float umbralFrente = 0.1f;
     [Tooltip("Informe de la IA por unidad: una unidad que iba de camino a una bandera la prefiere (cuenta como si estuviera estas casillas mas cerca), para no cambiar de objetivo cada turno.")]
     [SerializeField] private int constanciaMision = 2;
 
@@ -126,15 +128,16 @@ public class BTAIGlobal : MonoBehaviour
                             new CondicionBT("¿Puedo pagar una unidad tipo Alto Alcance?", () => PuedoPagarUnidadDeTipo(Unidad.TipoUnidad.AltoAlcance)),
                             new AccionBT("Reclutar una unidad tipo Alto Alcance", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.AltoAlcance), "el enemigo puede llegar a una bandera mia"))),
                         new SecuenciaBT("Baja influencia de estructuras",
-                            new CondicionBT("¿Mi equipo tiene baja influencia de estructuras frente al enemigo?", BajaInfluenciaDeEstructuras),
+                            new CondicionBT("¿Mi equipo tiene baja influencia de estructuras frente al enemigo o la bandera central se puede capturar?",
+                                () => BajaInfluenciaDeEstructuras() || CentralSePuedeCapturar()),
                             new SelectorBT("?",
                                 new SecuenciaBT("->",
                                     new CondicionBT("¿Tengo menos de 2 unidades tipo Alto RM?", () => CuantasTengoDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento) < maxAltoMovimiento),
                                     new CondicionBT("¿Puedo pagar una unidad tipo Alto RM?", () => PuedoPagarUnidadDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento)),
-                                    new AccionBT("Reclutar una unidad tipo Alto RM", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento), "baja influencia de estructuras"))),
+                                    new AccionBT("Reclutar una unidad tipo Alto RM", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.AltoRangoMovimiento), MotivoEstructuras()))),
                                 new SecuenciaBT("->",
                                     new CondicionBT("¿Puedo pagar una unidad tipo Alto Alcance?", () => PuedoPagarUnidadDeTipo(Unidad.TipoUnidad.AltoAlcance)),
-                                    new AccionBT("Reclutar una unidad tipo Alto Alcance", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.AltoAlcance), "baja influencia de estructuras (ya tiene sus Alto RM)"))))),
+                                    new AccionBT("Reclutar una unidad tipo Alto Alcance", () => Reclutar(() => MasCaraDeTipo(Unidad.TipoUnidad.AltoAlcance), MotivoEstructuras() + " (ya tiene sus Alto RM)"))))),
                         new SelectorBT("Sin necesidad concreta",
                             new SecuenciaBT("->",
                                 new CondicionBT("¿Puedo pagar mas de una unidad?", PuedoPagarMasDeUnaUnidad),
@@ -171,9 +174,14 @@ public class BTAIGlobal : MonoBehaviour
                 new CondicionBT("¿Hay un enemigo al que una unidad libre puede ganar en combate?", HayEnemigoQueUnaUnidadLibreGana),
                 new AccionBT("Elegir esa unidad (simulando el combate)", ElegirAtacante),
                 new AccionBT("Orden: atacar a ese enemigo", OrdenAtacar)),
-            new SecuenciaBT("Avanzar",
-                new AccionBT("Elegir una unidad libre (la mas cercana a la bandera central)", ElegirUnidadParaAvanzar),
-                new AccionBT("Orden: avanzar hacia la bandera central", OrdenAvanzar)));
+            new SelectorBT("Avanzar",
+                new SecuenciaBT("Al centro",
+                    new CondicionBT("¿La bandera central no es mia y ninguna unidad va ya a por ella?", CentralPorConseguir),
+                    new AccionBT("Elegir la unidad libre mas cercana a la bandera central", ElegirUnidadParaCentro),
+                    new AccionBT("Orden: avanzar hacia la bandera central", OrdenAvanzar)),
+                new SecuenciaBT("Al frente",
+                    new AccionBT("Elegir una unidad libre y su casilla del frente mas cercana", ElegirUnidadParaFrente),
+                    new AccionBT("Orden: avanzar hacia el frente", OrdenAvanzar))));
 
         NodoBT movimiento = new SecuenciaBT("Fase de movimiento",
             new CondicionBT("¿Estamos en la fase de movimiento?", () => EnFase(FaseTurno.Movimiento)),
@@ -660,10 +668,30 @@ public class BTAIGlobal : MonoBehaviour
         return false;
     }
 
-    /// <summary>La pareja (unidad libre, bandera) que menos puntos de movimiento cuesta (Dijkstra).</summary>
+    /// <summary>
+    /// PRIMERO la bandera central (vale el doble): si no es mia, nadie mio esta encima ni va a por ella y una
+    /// unidad libre puede llegar, va la unidad libre mas cercana a ella (Dijkstra).
+    /// Si no, la pareja (unidad libre, bandera) que menos puntos de movimiento cuesta.
+    /// </summary>
     private bool ElegirUnidadParaCapturar()
     {
         List<HexCelda> banderas = BanderasCapturables();
+        HexCelda central = BanderaCentral();
+        if (central != null && banderas.Contains(central) && CentralPorConseguir())
+        {
+            int menosPuntos = int.MaxValue;
+            foreach (Unidad u in UnidadesLibres())
+            {
+                int puntos = PuntosHasta(u, central);
+                if (puntos < menosPuntos) { menosPuntos = puntos; pizarra.unidadElegida = u; pizarra.banderaObjetivo = central; }
+            }
+            if (pizarra.unidadElegida != null)
+            {
+                Log($"prioridad: la bandera central ({central.q},{central.r}) no es mia, va {pizarra.unidadElegida.name}.");
+                return true;
+            }
+        }
+
         int mejorPuntuacion = int.MaxValue;
         foreach (Unidad u in UnidadesLibres())
         {
@@ -734,37 +762,112 @@ public class BTAIGlobal : MonoBehaviour
 
     // ---------------- Avanzar ----------------
 
-    /// <summary>La unidad libre mas cercana a la bandera central (o, si no hay, la mas cercana a un enemigo).</summary>
-    private bool ElegirUnidadParaAvanzar()
+    /// <summary>Reclutamiento: la bandera central no es mia y no hay nadie encima (libre, o del enemigo sin unidad encima).</summary>
+    private bool CentralSePuedeCapturar()
     {
         HexCelda central = BanderaCentral();
+        return central != null && central.propietario != MiPropietario() && Unidad.EnCelda(central) == null;
+    }
+
+    private string MotivoEstructuras() =>
+        BajaInfluenciaDeEstructuras() ? "baja influencia de estructuras" : "la bandera central se puede capturar";
+
+    /// <summary>La bandera central no es mia, nadie mio esta encima y ninguna unidad va ya a por ella este turno.</summary>
+    private bool CentralPorConseguir()
+    {
+        HexCelda central = BanderaCentral();
+        if (central == null || central.propietario == MiPropietario()) return false;
+        Unidad encima = Unidad.EnCelda(central);
+        if (encima != null && encima.jugadorId == pizarra.jugadorId) return false;
+        return !pizarra.destinos.ContainsValue(central) && !pizarra.banderasEnCaptura.Contains(central);
+    }
+
+    /// <summary>La unidad libre que menos puntos gasta hasta la bandera central (Dijkstra).</summary>
+    private bool ElegirUnidadParaCentro()
+    {
+        pizarra.unidadElegida = null;
+        pizarra.destinoElegido = null;
+        HexCelda central = BanderaCentral();
+        int menosPuntos = int.MaxValue;
+        foreach (Unidad u in UnidadesLibres())
+        {
+            int puntos = PuntosHasta(u, central);
+            if (puntos < menosPuntos) { menosPuntos = puntos; pizarra.unidadElegida = u; pizarra.destinoElegido = central; }
+        }
+        return pizarra.unidadElegida != null;
+    }
+
+    /// <summary>
+    /// FRENTE (mapa de influencia de tropas): casillas libres de mi lado (riesgo &lt; umbralFrente) que tienen
+    /// al lado una casilla donde domina el enemigo (riesgo &gt; umbralFrente), y a las que no va ya otra unidad.
+    /// </summary>
+    private List<HexCelda> CasillasDelFrente()
+    {
+        List<HexCelda> frente = new List<HexCelda>();
+        InfluenceMapManager influencia = InfluenceMapManager.Instancia;
+        if (influencia == null) return frente;
+
+        foreach (HexCelda c in pizarra.mapa.Values)
+        {
+            if (c == null || c.terreno == TipoTerreno.Cuartel || !AEstrella.EsTransitable(c)) continue;
+            if (pizarra.destinos.ContainsValue(c)) continue;
+            if (influencia.RiesgoPara(pizarra.jugadorId, TipoMapaInfluencia.TropasFusionado, c) >= umbralFrente) continue;
+
+            foreach (HexCelda v in HexGridUtils.ObtenerVecinos(new Vector2Int(c.q, c.r), pizarra.mapa))
+            {
+                if (v != null && influencia.RiesgoPara(pizarra.jugadorId, TipoMapaInfluencia.TropasFusionado, v) > umbralFrente)
+                {
+                    frente.Add(c);
+                    break;
+                }
+            }
+        }
+        return frente;
+    }
+
+    /// <summary>
+    /// La pareja (unidad libre, casilla del frente) que menos puntos cuesta (Dijkstra).
+    /// Sin frente (el enemigo no tiene tropas): hacia el enemigo mas cercano; si tampoco hay, se queda en su sitio.
+    /// </summary>
+    private bool ElegirUnidadParaFrente()
+    {
+        pizarra.unidadElegida = null;
+        pizarra.destinoElegido = null;
+        List<HexCelda> frente = CasillasDelFrente();
         List<Unidad> enemigos = UnidadesEnemigas();
         int menosPuntos = int.MaxValue;
 
         foreach (Unidad u in UnidadesLibres())
         {
-            HexCelda destino = central;
-            if (destino == null && enemigos.Count > 0)
+            if (frente.Count > 0)
             {
-                Unidad e = EnemigoMasCercano(u, enemigos);
-                if (e != null) destino = e.CeldaActual;
+                foreach (HexCelda c in frente)
+                {
+                    int puntos = PuntosHasta(u, c);
+                    if (puntos < menosPuntos) { menosPuntos = puntos; pizarra.unidadElegida = u; pizarra.destinoElegido = c; }
+                }
             }
-            if (destino == null) continue;
+            else
+            {
+                Unidad e = enemigos.Count > 0 ? EnemigoMasCercano(u, enemigos) : null;
+                HexCelda destino = e != null ? e.CeldaActual : u.CeldaActual;
+                int puntos = e != null ? PuntosHasta(u, destino) : int.MaxValue - 1;
+                if (pizarra.unidadElegida == null || puntos < menosPuntos) { menosPuntos = puntos; pizarra.unidadElegida = u; pizarra.destinoElegido = destino; }
+            }
+        }
 
-            int puntos = PuntosHasta(u, destino);
-            if (pizarra.unidadElegida == null || puntos < menosPuntos)
-            {
-                menosPuntos = puntos;
-                pizarra.unidadElegida = u;
-                pizarra.destinoElegido = destino;
-            }
+        // Si ninguna llega a ninguna casilla del frente, la primera libre se queda donde esta
+        if (pizarra.unidadElegida == null)
+        {
+            List<Unidad> libres = UnidadesLibres();
+            if (libres.Count > 0) { pizarra.unidadElegida = libres[0]; pizarra.destinoElegido = libres[0].CeldaActual; }
         }
         return pizarra.unidadElegida != null;
     }
 
     private bool OrdenAvanzar()
     {
-        DarOrden(pizarra.unidadElegida, Orden.AvanzarBanderaCentral, pizarra.destinoElegido);
+        DarOrden(pizarra.unidadElegida, Orden.Avanzar, pizarra.destinoElegido);
         return true;
     }
 
@@ -1012,6 +1115,9 @@ public class BTAIGlobal : MonoBehaviour
 
     private bool EsBandera(HexCelda c) => c.terreno == TipoTerreno.Bandera || c.terreno == TipoTerreno.BanderaCentral;
 
+    /// <summary>Lo que vale una bandera: la central, el doble (regla 3).</summary>
+    private static float ValorBandera(HexCelda c) => c != null && c.terreno == TipoTerreno.BanderaCentral ? 2f : 1f;
+
     private HexCelda BanderaCentral()
     {
         foreach (HexCelda c in pizarra.mapa.Values)
@@ -1028,6 +1134,8 @@ public class BTAIGlobal : MonoBehaviour
     /// </summary>
     private HexCelda BanderaMasAmenazada(HashSet<HexCelda> excluir)
     {
+        // Se defiende primero la de mayor PRIORIDAD = riesgo x valor (la central vale 2;
+        // si un enemigo puede llegar a ella, tiene la prioridad maxima y va siempre primero)
         HexCelda peor = null;
         float mayorRiesgo = 0f;
         foreach (var kv in BanderasAmenazadas(excluir))
@@ -1038,7 +1146,8 @@ public class BTAIGlobal : MonoBehaviour
     }
 
     /// <summary>
-    /// Banderas mias cuyo riesgo (mapa de influencia de tropas, 0..1) supera umbralRiesgoBandera, con su riesgo.
+    /// Banderas mias cuyo riesgo (mapa de influencia de tropas, 0..1) supera umbralRiesgoBandera,
+    /// con su PRIORIDAD = riesgo x valor (normal = 1, central = 2: da el doble de monedas y cuenta doble para ganar).
     /// Riesgo de la zona = el mayor riesgo entre la bandera y las casillas a radioZonaBanderas.
     /// Tambien se le pasa a la IA de cada unidad, para que pueda cambiar de objetivo y defender una.
     /// </summary>
@@ -1059,7 +1168,16 @@ public class BTAIGlobal : MonoBehaviour
                 riesgo = Mathf.Max(riesgo, influencia.RiesgoPara(pizarra.jugadorId, TipoMapaInfluencia.TropasFusionado, c));
             }
 
-            if (riesgo > umbralRiesgoBandera) amenazadas[bandera] = riesgo;
+            if (riesgo > umbralRiesgoBandera) amenazadas[bandera] = riesgo * ValorBandera(bandera);
+        }
+
+        // La bandera central va PRIMERO: si es mia y un enemigo puede llegar a ella el proximo turno (Dijkstra),
+        // se le da la prioridad maxima (riesgo 1 x valor 2), por encima de cualquier bandera normal (maximo 1).
+        HexCelda central = BanderaCentral();
+        if (central != null && central.propietario == MiPropietario() && (excluir == null || !excluir.Contains(central))
+            && MapaPeligro().TryGetValue(central, out int enemigosQueLlegan) && enemigosQueLlegan > 0)
+        {
+            amenazadas[central] = ValorBandera(central);
         }
         return amenazadas;
     }

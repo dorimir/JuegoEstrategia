@@ -5,10 +5,12 @@ using UnityEngine;
 // Sistema de monedas, banderas y puntos.
 // 1. Cuando una unidad se queda parada en una bandera que no es de su bando (sin dueno o del enemigo),
 //    la conquista para su bando (azul para el jugador, roja para la IA).
-// 2. Al empezar cada ronda (fase de Recursos del TurnManager):
-//    - las monedas las reparte el TurnManager, segun las banderas y cuarteles que controla cada uno.
-//    - cada bandera conquistada da a su dueno sus puntos de victoria (Bandera = 1, BanderaCentral = 2).
-// 3. El primero que llega a 'puntosParaGanar' gana la partida (WinScene / LoseScene, ver ResultadoPartida).
+// 2. Las monedas las reparte el TurnManager al empezar cada ronda, segun las banderas de cada uno.
+// 3. CONDICION DE VICTORIA (al final de cada turno, despues del combate). Gana quien cumpla UNA de las dos:
+//    - Tropas: mas del 70 % de las unidades vivas del tablero (solo a partir de la ronda 4).
+//    - Banderas: mas del 80 % de las banderas del mapa. La central vale 2: 12 en total, hacen falta 10.
+//    Empate (uno cumple tropas y el otro banderas a la vez): gana el de las banderas.
+//    Sustituye a la regla anterior (el primero que llegaba a 20 puntos).
 public class MonedasYBanderas : MonoBehaviour
 {
     public static MonedasYBanderas Instancia;
@@ -34,10 +36,16 @@ public class MonedasYBanderas : MonoBehaviour
     [SerializeField] private int monedasIniciales = 4;   // con las que empieza cada jugador
 
     [Header("Victoria")]
-    [SerializeField] private int puntosParaGanar = 20;
+    [Tooltip("Gana quien tenga MAS de esta fraccion de las unidades vivas del tablero.")]
+    [Range(0.5f, 1f)] [SerializeField] private float fraccionTropasParaGanar = 0.7f;
+    [Tooltip("Gana quien tenga MAS de esta fraccion de las banderas del mapa.")]
+    [Range(0.5f, 1f)] [SerializeField] private float fraccionBanderasParaGanar = 0.8f;
+    [Tooltip("Cuantas banderas vale la bandera central para ganar (regla 3).")]
+    [SerializeField] private int valorBanderaCentralVictoria = 2;
+    [Tooltip("La condicion de tropas solo cuenta a partir de esta ronda (al principio, 1 unidad contra 0 ya seria el 100 %).")]
+    [SerializeField] private int rondaMinimaVictoriaTropas = 4;
 
     private Dictionary<int, int> monedasPorJugador = new Dictionary<int, int>();
-    private Dictionary<int, int> puntosPorJugador = new Dictionary<int, int>();
     private List<HexCelda> banderasConquistadas = new List<HexCelda>();
     private Dictionary<HexCelda, Sprite> spritesOriginales = new Dictionary<HexCelda, Sprite>();
     private bool partidaTerminada = false;
@@ -48,74 +56,133 @@ public class MonedasYBanderas : MonoBehaviour
         return monedasPorJugador[jugadorId];
     }
 
-    public int GetPuntos(int jugadorId)
-    {
-        if (!puntosPorJugador.ContainsKey(jugadorId)) puntosPorJugador[jugadorId] = 0;
-        return puntosPorJugador[jugadorId];
-    }
-
     private void Awake()
     {
         Instancia = this;
-        // Jugador (0) e IA (1) empiezan con las monedas iniciales y sin puntos
+        // Jugador (0) e IA (1) empiezan con las monedas iniciales
         monedasPorJugador[0] = monedasIniciales;
         monedasPorJugador[1] = monedasIniciales;
-        puntosPorJugador[0] = 0;
-        puntosPorJugador[1] = 0;
     }
 
     private void Start()
     {
-        // Nos enteramos de cada cambio de fase para cobrar los puntos al empezar la ronda
-        if (TurnManager.Instancia != null) TurnManager.Instancia.OnFaseIniciada += AlIniciarFase;
+        // La victoria se comprueba al final de cada turno, despues de resolver los combates
+        if (TurnManager.Instancia != null) TurnManager.Instancia.OnCombatesResueltos += AlResolverCombates;
         ActualizarTextos();
     }
 
     private void OnDestroy()
     {
-        if (TurnManager.Instancia != null) TurnManager.Instancia.OnFaseIniciada -= AlIniciarFase;
+        if (TurnManager.Instancia != null) TurnManager.Instancia.OnCombatesResueltos -= AlResolverCombates;
     }
+
+    private float siguienteRefresco;
 
     private void Update()
     {
         ConquistarBanderas();
-    }
 
-    // Solo nos interesa la fase de Recursos (el principio de cada ronda)
-    private void AlIniciarFase(FaseTurno fase, int jugadorActual)
-    {
-        if (fase != FaseTurno.Recursos) return;
-
-        SumarPuntosDeBanderas();
-    }
-
-    // Cada bandera conquistada da sus puntos de victoria a su dueno
-    private void SumarPuntosDeBanderas()
-    {
-        foreach (HexCelda bandera in banderasConquistadas)
+        // El porcentaje de tropas cambia al reclutar o al morir una unidad: refrescar los textos de vez en cuando
+        if (Time.time >= siguienteRefresco)
         {
-            int idDuenio = (bandera.propietario == Propietario.Jugador) ? 0 : 1;
-            puntosPorJugador[idDuenio] += bandera.puntosVictoria;
+            siguienteRefresco = Time.time + 0.5f;
+            ActualizarTextos();
         }
+    }
 
+    private void AlResolverCombates(List<string> reportes)
+    {
         ActualizarTextos();
         ComprobarVictoria();
+    }
+
+    // ---------------- Condicion de victoria ----------------
+
+    /// <summary>Unidades vivas de cada bando en el tablero.</summary>
+    private void ContarUnidades(out int jugador, out int ia)
+    {
+        jugador = 0; ia = 0;
+        foreach (Unidad u in Unidad.Todas)
+        {
+            if (u == null || u.EstaMuerta) continue;
+            if (u.propietario == Propietario.Jugador) jugador++;
+            else if (u.propietario == Propietario.IA) ia++;
+        }
+    }
+
+    /// <summary>Banderas del mapa y cuantas tiene cada bando. La central vale valorBanderaCentralVictoria (2).</summary>
+    private void ContarBanderas(out int total, out int jugador, out int ia)
+    {
+        total = 0; jugador = 0; ia = 0;
+        foreach (HexCelda c in FindObjectsByType<HexCelda>(FindObjectsSortMode.None))
+        {
+            if (c == null || (c.terreno != TipoTerreno.Bandera && c.terreno != TipoTerreno.BanderaCentral)) continue;
+            int valor = c.terreno == TipoTerreno.BanderaCentral ? valorBanderaCentralVictoria : 1;
+            total += valor;
+            if (c.propietario == Propietario.Jugador) jugador += valor;
+            else if (c.propietario == Propietario.IA) ia += valor;
+        }
+    }
+
+    /// <summary>Fraccion (0..1) de las unidades vivas del tablero que son del jugador indicado.</summary>
+    private float FraccionTropas(int jugadorId)
+    {
+        ContarUnidades(out int jugador, out int ia);
+        int total = jugador + ia;
+        if (total == 0) return 0f;
+        return (float)(jugadorId == 0 ? jugador : ia) / total;
     }
 
     private void ComprobarVictoria()
     {
         if (partidaTerminada) return;
 
-        if (GetPuntos(0) >= puntosParaGanar)
+        int ronda = TurnManager.Instancia != null ? TurnManager.Instancia.NumeroTurno : 1;
+
+        // Tropas (solo a partir de la ronda minima; si no queda nadie, nadie gana por tropas)
+        ContarUnidades(out int unidadesJugador, out int unidadesIA);
+        int totalUnidades = unidadesJugador + unidadesIA;
+        bool tropasJugador = false, tropasIA = false;
+        if (ronda >= rondaMinimaVictoriaTropas && totalUnidades > 0)
+        {
+            tropasJugador = (float)unidadesJugador / totalUnidades > fraccionTropasParaGanar;
+            tropasIA = (float)unidadesIA / totalUnidades > fraccionTropasParaGanar;
+        }
+
+        // Banderas
+        ContarBanderas(out int totalBanderas, out int banderasJugador, out int banderasIA);
+        bool banderasDelJugador = totalBanderas > 0 && (float)banderasJugador / totalBanderas > fraccionBanderasParaGanar;
+        bool banderasDeIA = totalBanderas > 0 && (float)banderasIA / totalBanderas > fraccionBanderasParaGanar;
+
+        string resumen = $"ronda {ronda}: unidades {unidadesJugador} vs {unidadesIA}, banderas {banderasJugador} vs {banderasIA} de {totalBanderas}";
+
+        // Empate (uno por tropas y el otro por banderas): gana el de las banderas
+        bool ganaJugador, ganaIA;
+        if (banderasDelJugador || banderasDeIA)
+        {
+            ganaJugador = banderasDelJugador;
+            ganaIA = banderasDeIA;
+        }
+        else
+        {
+            ganaJugador = tropasJugador;
+            ganaIA = tropasIA;
+        }
+
+        if (ganaJugador && !ganaIA)
         {
             partidaTerminada = true;
-            Debug.Log("<color=cyan>[Victoria] Has llegado a " + puntosParaGanar + " puntos. Has ganado!</color>");
+            string motivo = banderasDelJugador ? "mas del " + Mathf.RoundToInt(fraccionBanderasParaGanar * 100) + " % de las banderas"
+                                               : "mas del " + Mathf.RoundToInt(fraccionTropasParaGanar * 100) + " % de las unidades";
+            Debug.Log($"<color=cyan>[Victoria] Tienes {motivo} ({resumen}). Has ganado!</color>");
             TerminarPartida(true);
         }
-        else if (GetPuntos(1) >= puntosParaGanar)
+        else if (ganaIA && !ganaJugador)
         {
             partidaTerminada = true;
-            Debug.Log("<color=red>[Derrota] La IA ha llegado a " + puntosParaGanar + " puntos.</color>");
+            string motivo = banderasDeIA ? "mas del " + Mathf.RoundToInt(fraccionBanderasParaGanar * 100) + " % de las banderas"
+                                         : "mas del " + Mathf.RoundToInt(fraccionTropasParaGanar * 100) + " % de las unidades";
+            Debug.Log($"<color=red>[Derrota] La IA tiene {motivo} ({resumen}).</color>");
             TerminarPartida(false);
         }
     }
@@ -219,7 +286,8 @@ public class MonedasYBanderas : MonoBehaviour
         if (textoMonedas != null) textoMonedas.text = GetMonedas(0).ToString();
         if (textoBanderas != null) textoBanderas.text = banderasConquistadas.FindAll(c => c.propietario == Propietario.Jugador).Count.ToString();
         if (textoBanderasEnemigas != null) textoBanderasEnemigas.text = banderasConquistadas.FindAll(c => c.propietario == Propietario.IA).Count.ToString();
-        if (textoPuntosAliado != null) textoPuntosAliado.text = GetPuntos(0).ToString();
-        if (textoPuntosEnemigo != null) textoPuntosEnemigo.text = GetPuntos(1).ToString();
+        // Los antiguos textos de puntos muestran ahora el porcentaje de tropas de cada uno (condicion de victoria)
+        if (textoPuntosAliado != null) textoPuntosAliado.text = Mathf.RoundToInt(FraccionTropas(0) * 100) + "%";
+        if (textoPuntosEnemigo != null) textoPuntosEnemigo.text = Mathf.RoundToInt(FraccionTropas(1) * 100) + "%";
     }
 }
