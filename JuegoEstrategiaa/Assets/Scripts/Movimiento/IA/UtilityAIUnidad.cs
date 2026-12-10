@@ -9,7 +9,9 @@ using UnityEngine;
 //  Esta IA decide COMO cumplirla:
 //    - Movimiento: puntua cada casilla alcanzable este turno (Dijkstra) con varias consideraciones
 //      NORMALIZADAS (0..1), las combina con los pesos de la orden y va a la mejor (A*).
-//    - Ataque: puntua cada enemigo atacable (tambien 0..1) y declara el mejor si supera un umbral.
+//    - Ataque: SOLO ataca si el enemigo muere este turno (con su ataque y el de sus aliados), porque el
+//      dano se borra al final de cada turno: un ataque que no mata no sirve de nada. Entre los que mueren,
+//      puntua cada uno (0..1) y declara el mejor si supera un umbral.
 //    - Informe: al final deja el estado de su mision (en proceso / exito / fallo) para la IA global.
 //
 //  Cada TIPO de unidad tiene su PERFIL de pesos (Inspector), asi cada tipo se comporta distinto.
@@ -528,7 +530,7 @@ public class UtilityAIUnidad : MonoBehaviour
         if (unidad == null || unidad.EstaMuerta || unidad.CeldaActual == null || unidad.HaAtacado) return;
         if (TurnManager.Instancia == null || TurnManager.Instancia.TieneAtaqueDeclarado(unidad)) return;
 
-        Unidad objetivo = MejorObjetivoDeAtaque(null, out float utilidad, out bool habiaEnemigos);
+        Unidad objetivo = MejorObjetivoDeAtaque(null, out float utilidad, out bool habiaEnemigos, soloSiMuere: true);
 
         if (objetivo != null)
         {
@@ -545,7 +547,7 @@ public class UtilityAIUnidad : MonoBehaviour
         }
         else if (ordenActual == OrdenTactica.Atacar && habiaEnemigos)
         {
-            Informar(EstadoMision.Fallo, "tenia enemigos a tiro pero atacar no compensaba");
+            Informar(EstadoMision.Fallo, "tenia enemigos a tiro pero ninguno moria este turno");
         }
     }
 
@@ -554,8 +556,13 @@ public class UtilityAIUnidad : MonoBehaviour
     /// utilidad = suma ponderada de matar, valor del enemigo, seguridad propia y objetivo de la mision (todo 0..1),
     /// con los pesos de ataque del perfil de su tipo (en el Inspector).
     /// Cuenta el dano que otros aliados ya han declarado (y, en movimiento, el que planean) sobre cada enemigo.
+    /// soloSiMuere (fase de ataque): descarta los enemigos que NO mueren este turno, contando el dano declarado
+    /// y el de los aliados que planearon atacarle y aun no han declarado (asi dos unidades pueden matarlo juntas).
+    /// El dano se borra al final del turno: un ataque que no mata no sirve de nada.
+    /// En movimiento (planear) no se exige: el primero que planea no sabe aun si otro se unira.
     /// </summary>
-    private Unidad MejorObjetivoDeAtaque(Dictionary<Unidad, int> danioPlaneado, out float mejorUtilidad, out bool habiaEnemigos)
+    private Unidad MejorObjetivoDeAtaque(Dictionary<Unidad, int> danioPlaneado, out float mejorUtilidad, out bool habiaEnemigos,
+        bool soloSiMuere = false)
     {
         PerfilUtilidad perfil = Perfil;
         PesosAtaque w = PesosAtaqueNormalizados(perfil.ataque);
@@ -575,7 +582,8 @@ public class UtilityAIUnidad : MonoBehaviour
             habiaEnemigos = true;
 
             // Coordinacion (sugerencia del profesor): no gastar el ataque en un enemigo que ya va a morir
-            int danioAliados = DanioYaDeclaradoSobre(enemigo) + Planeado(danioPlaneado, enemigo);
+            int danioAliados = DanioYaDeclaradoSobre(enemigo)
+                + (soloSiMuere ? DanioPlaneadoSinDeclarar(enemigo) : Planeado(danioPlaneado, enemigo));
             int resistenciaEnemigo = Mathf.Max(1, CombateManager.CalcularResistencia(enemigo));
             if (enemigo.DanioMarcado + danioAliados >= resistenciaEnemigo) continue;
 
@@ -584,6 +592,9 @@ public class UtilityAIUnidad : MonoBehaviour
 
             // Si muere en el contraataque, solo vale la pena si mata y no pierde mas de lo que gana
             if (sim.atacanteMuere && !(sim.defensorMuere && valorPropio <= valorEnemigo * multAgresividad)) continue;
+
+            // Un ataque que no mata no sirve: el dano se borra al final del turno
+            if (soloSiMuere && !sim.defensorMuere) continue;
 
             int vidaEnemigo = Mathf.Max(1, resistenciaEnemigo - enemigo.DanioMarcado - danioAliados);
             float matar = sim.defensorMuere ? 1f : 0.6f * Mathf.Clamp01((float)sim.ataqueAtacante / vidaEnemigo);
@@ -680,6 +691,25 @@ public class UtilityAIUnidad : MonoBehaviour
         {
             if (d.Objetivo == objetivo && d.Atacante != unidad)
                 total += CombateManager.CalcularAtaque(d.Atacante);
+        }
+        return total;
+    }
+
+    /// <summary>
+    /// Fase de ataque: dano de los aliados que, al moverse, planearon atacar a 'enemigo', aun no han declarado
+    /// su ataque y todavia pueden hacerlo. Con esto dos unidades pueden matar juntas a un enemigo
+    /// que ninguna mata sola (cada una cuenta con la otra).
+    /// </summary>
+    private int DanioPlaneadoSinDeclarar(Unidad enemigo)
+    {
+        int total = 0;
+        foreach (Unidad aliado in Unidad.Todas)
+        {
+            if (aliado == null || aliado == unidad || aliado.EstaMuerta || aliado.jugadorId != unidad.jugadorId) continue;
+            if (TurnManager.Instancia.TieneAtaqueDeclarado(aliado)) continue;   // ya contado en DanioYaDeclaradoSobre
+            UtilityAIUnidad ia = aliado.GetComponent<UtilityAIUnidad>();
+            if (ia == null || ia.objetivoPlaneado != enemigo || !aliado.PuedeAtacar(enemigo)) continue;
+            total += CombateManager.CalcularAtaque(aliado);
         }
         return total;
     }

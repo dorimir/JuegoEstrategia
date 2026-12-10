@@ -171,7 +171,7 @@ public class BTAIGlobal : MonoBehaviour
                         new AccionBT("Orden: capturar esa bandera", OrdenCapturarBandera)))),
             new SecuenciaBT("Atacar",
                 new CondicionBT("¿Mi equipo tiene influencia combinada moderada o alta?", InfluenciaCombinadaModeradaOAlta),
-                new CondicionBT("¿Hay un enemigo al que una unidad libre puede ganar en combate?", HayEnemigoQueUnaUnidadLibreGana),
+                new CondicionBT("¿Hay un enemigo que una unidad libre puede matar este turno sin morir?", HayEnemigoQueUnaUnidadLibreGana),
                 new AccionBT("Elegir esa unidad (simulando el combate)", ElegirAtacante),
                 new AccionBT("Orden: atacar a ese enemigo", OrdenAtacar)),
             new SelectorBT("Avanzar",
@@ -717,12 +717,13 @@ public class BTAIGlobal : MonoBehaviour
 
     /// <summary>
     /// Busca una unidad libre que pueda llegar y atacar a un enemigo este turno (Dijkstra) y GANE el combate
-    /// (CombateManager.Simular, contando el dano que otras unidades ya planean hacerle):
-    /// sobrevive y lo mata, o al menos le hace mas dano del que recibe. Prefiere las que matan.
+    /// (CombateManager.Simular, contando el dano que otras unidades ya planean hacerle): sobrevive y lo MATA,
+    /// sola o junto con ese dano planeado. Un ataque que no mata no cuenta: el dano se borra al final del turno.
+    /// Entre los que mueren, prefiere el enemigo que mas vale (ataque + resistencia).
     /// </summary>
     private bool HayEnemigoQueUnaUnidadLibreGana()
     {
-        float mejorValor = 0f;
+        float mejorValor = float.MinValue;
         pizarra.unidadElegida = null;
         pizarra.enemigoObjetivo = null;
         foreach (Unidad u in UnidadesLibres())
@@ -731,10 +732,9 @@ public class BTAIGlobal : MonoBehaviour
             {
                 pizarra.danioPlaneado.TryGetValue(e, out int yaPlaneado);
                 ResultadoCombate r = CombateManager.Simular(u, e, yaPlaneado);
-                if (r.atacanteMuere) continue;
-                if (!r.defensorMuere && r.danioTotalDefensor <= r.danioTotalAtacante) continue;
+                if (r.atacanteMuere || !r.defensorMuere) continue;
 
-                float valor = (r.defensorMuere ? 100f : 0f) + r.danioTotalDefensor - r.danioTotalAtacante;
+                float valor = CombateManager.CalcularAtaque(e) + CombateManager.CalcularResistencia(e) - r.danioTotalAtacante;
                 if (valor > mejorValor)
                 {
                     mejorValor = valor;
