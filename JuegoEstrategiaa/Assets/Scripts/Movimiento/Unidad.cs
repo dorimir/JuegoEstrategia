@@ -32,8 +32,8 @@ public class Unidad : MonoBehaviour
     [SerializeField] private Vector2Int coordenadaInicial = Vector2Int.zero;
 
     [Header("Movimiento")]
-    [Tooltip("Rango de movimiento: maximo de casillas en UN desplazamiento (cada casilla = 1, sin importar el terreno). " +
-             "Se renueva en cada desplazamiento.")]
+    [Tooltip("Rango de movimiento: maximo de casillas por TURNO (cada casilla = 1, sin importar el terreno). " +
+             "Se puede repartir en varios desplazamientos, pero no se renueva hasta el turno siguiente.")]
     public int rangoMovimientoCasillas = 2;
 
     [Tooltip("Puntos de movimiento por TURNO. Entrar en cada casilla gasta su coste para esta unidad " +
@@ -319,10 +319,20 @@ public class Unidad : MonoBehaviour
         return total;
     }
 
-    /// <summary>Puntos de movimiento que le quedan en este turno.</summary>
+    /// <summary>
+    /// Puntos de movimiento que le quedan en este turno. Si ya ha recorrido todas las casillas de su rango,
+    /// devuelve 0: no puede moverse mas aunque le queden puntos.
+    /// </summary>
     public int PuntosDisponibles()
     {
+        if (CasillasDisponibles() <= 0) return 0;
         return TurnManager.Instancia != null ? TurnManager.Instancia.PuntosMovimientoRestantes(this) : puntosMovimiento;
+    }
+
+    /// <summary>Casillas que aun puede recorrer en este turno (su rango de movimiento menos las ya recorridas).</summary>
+    public int CasillasDisponibles()
+    {
+        return TurnManager.Instancia != null ? TurnManager.Instancia.CasillasMovimientoRestantes(this) : rangoMovimientoCasillas;
     }
 
     /// <summary>
@@ -338,7 +348,7 @@ public class Unidad : MonoBehaviour
         tramo.Add(camino[0]);
         for (int i = 1; i < camino.Count; i++)
         {
-            if (i > rangoMovimientoCasillas) break;          // rango de este desplazamiento agotado
+            if (i > CasillasDisponibles()) break;            // casillas del turno agotadas (rango)
             int coste = CosteMovimientoEn(camino[i]);
             if (coste > puntos) break;                        // puntos del turno agotados
             puntos -= coste;
@@ -393,8 +403,8 @@ public class Unidad : MonoBehaviour
     }
 
     /// <summary>
-    /// Destinos que puede ELEGIR en este desplazamiento: casillas libres a las que hay camino dentro de su
-    /// rango de casillas (sin atravesar agua ni otras unidades). No mira los puntos: el viaje puede empezar
+    /// Destinos que puede ELEGIR en este desplazamiento: casillas libres a las que hay camino dentro de las
+    /// casillas que le quedan este turno (sin atravesar agua ni otras unidades). No mira los puntos: el viaje puede empezar
     /// aunque no le lleguen, y la unidad se para donde se le acaben (como un coche sin gasolina).
     /// </summary>
     public HashSet<HexCelda> CasillasEnRango()
@@ -404,7 +414,7 @@ public class Unidad : MonoBehaviour
 
         HashSet<HexCelda> destinos = new HashSet<HexCelda>();
         var rutas = DijkstraHex.CalcularMapaRutas(celdaActual, tablero.ObtenerMapaCeldas(), this,
-            ignorarUnidades: false, bloquearTodasUnidades: true, maxPasos: rangoMovimientoCasillas);
+            ignorarUnidades: false, bloquearTodasUnidades: true, maxPasos: CasillasDisponibles());
         foreach (HexCelda c in rutas.Keys)
         {
             // No se puede terminar el movimiento sobre un cuartel (se puede pasar por encima)
@@ -720,7 +730,7 @@ public class Unidad : MonoBehaviour
         if (!CasillasEnRango().Contains(destino))
         {
             Debug.LogWarning($"[Unidad] ({destino.q}, {destino.r}) esta fuera del rango de {name} " +
-                             $"({rangoMovimientoCasillas} casillas por desplazamiento).");
+                             $"(le quedan {CasillasDisponibles()} de {rangoMovimientoCasillas} casillas este turno).");
             return;
         }
 
@@ -748,7 +758,7 @@ public class Unidad : MonoBehaviour
 
         List<HexCelda> camino = AEstrella.BuscarCamino(celdaActual, destino, tablero.ObtenerMapaCeldas(), jugadorId,
             esAtaque: esAtaque, pesoEstructuras: pesoEstructuras, pesoMovimiento: pesoMovimiento, pesoTropas: pesoTropas,
-            unidad: this, maxPasos: rangoMovimientoCasillas);
+            unidad: this, maxPasos: CasillasDisponibles());
         return TramoQuePuedeRecorrer(camino);
     }
 
@@ -784,7 +794,7 @@ public class Unidad : MonoBehaviour
     }
 
     /// <summary>
-    /// Al entrar en una casilla: cada enemigo NUEVO a su lado le quita -1 de ataque y -1 de defensa
+    /// Al pasar por una casilla (no la de destino): cada enemigo NUEVO a su lado le quita -1 de ataque y -1 de defensa
     /// (la defensa como 1 de daño, asi muere con la regla de siempre). Devuelve true si ha muerto.
     /// </summary>
     private bool AplicarPasoJuntoAEnemigos(HexCelda celda, HashSet<Unidad> yaMePenalizaron)
@@ -809,11 +819,14 @@ public class Unidad : MonoBehaviour
 
     /// <summary>Puntos gastados en el ultimo desplazamiento (TurnManager los descuenta).</summary>
     public int PuntosUltimoMovimiento { get; private set; }
+    /// <summary>Casillas recorridas en el ultimo desplazamiento (TurnManager las descuenta del rango del turno).</summary>
+    public int CasillasUltimoMovimiento { get; private set; }
 
     protected IEnumerator RecorrerCamino(List<HexCelda> camino)
     {
         enMovimiento = true;
         PuntosUltimoMovimiento = CosteCamino(camino);
+        CasillasUltimoMovimiento = camino.Count - 1;
         HashSet<Unidad> yaMePenalizaron = new HashSet<Unidad>();   // cada enemigo cuenta una sola vez por movimiento
 
         for (int i = 0; i < camino.Count; i++)
@@ -827,8 +840,9 @@ public class Unidad : MonoBehaviour
             }
             celdaActual = celda;
 
-            // La casilla de salida no cuenta; cada casilla en la que ENTRA (tambien la de destino) si
-            if (i > 0 && AplicarPasoJuntoAEnemigos(celda, yaMePenalizaron))
+            // Solo cuentan las casillas por las que PASA: ni la de salida ni la de destino
+            // (pararse junto a un enemigo para atacarlo no penaliza; pasar de largo junto a el, si)
+            if (i > 0 && i < camino.Count - 1 && AplicarPasoJuntoAEnemigos(celda, yaMePenalizaron))
             {
                 yield break;   // ha muerto por el camino (defensa a 0)
             }

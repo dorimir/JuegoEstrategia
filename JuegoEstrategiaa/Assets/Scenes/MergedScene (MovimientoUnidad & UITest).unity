@@ -7551,14 +7551,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::HexCelda
   q: 0
   r: 7
-  terreno: 6
+  terreno: 0
   recurso: 0
-  costeMovimiento: 0
-  bonusDefensa: 2
+  costeMovimiento: 1
+  bonusDefensa: 0
   puntosVictoria: 1
   esEstructuraProduccion: 0
   propietario: 2
-  influenciaTerreno: 8
+  influenciaTerreno: 0
 --- !u!58 &545409031
 CircleCollider2D:
   m_ObjectHideFlags: 0
@@ -7645,7 +7645,7 @@ SpriteRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_Sprite: {fileID: -2135585597343286014, guid: 5aa8b770bc43046bc8d993d0d5b7f4a5, type: 3}
-  m_Color: {r: 0.972549, g: 0.92941177, b: 0.7921569, a: 1}
+  m_Color: {r: 0.9019608, g: 0.7647059, b: 0.47058824, a: 1}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 0
@@ -14857,6 +14857,7 @@ MonoBehaviour:
   pausaFaseAutomatica: 0.8
   monedasBasePorRonda: 2
   monedasPorBandera: 2
+  monedasBanderaCentral: 4
   hudMinimizado: 1
 --- !u!1 &1062929113
 GameObject:
@@ -15417,7 +15418,10 @@ MonoBehaviour:
   spriteBanderaCentralAzul: {fileID: 0}
   spriteBanderaCentralRoja: {fileID: 0}
   monedasIniciales: 6
-  puntosParaGanar: 20
+  fraccionTropasParaGanar: 0.7
+  fraccionBanderasParaGanar: 0.8
+  valorBanderaCentralVictoria: 2
+  rondaMinimaVictoriaTropas: 4
 --- !u!114 &1102879145
 MonoBehaviour:
   m_ObjectHideFlags: 0

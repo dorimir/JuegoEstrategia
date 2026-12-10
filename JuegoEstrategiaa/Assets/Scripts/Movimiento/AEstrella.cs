@@ -9,8 +9,9 @@ using UnityEngine;
 /// - Coste de cada paso = puntos de movimiento que gasta la unidad en esa casilla (Unidad.CosteMovimientoEn)
 ///   + riesgo de los mapas de influencia (0..1, sin negativos) multiplicado por sus pesos.
 ///   Asi el camino elegido evita las zonas dominadas por el enemigo aunque gaste algo mas de puntos.
-/// - Regla "pasar junto a un enemigo": cada enemigo al lado de una casilla suma PesoPasoJuntoEnemigo a su coste
-///   (al entrar ahi, la unidad pierde -1 de ataque y -1 de defensa). Asi A* rodea a los enemigos si puede.
+/// - Regla "pasar junto a un enemigo": cada enemigo al lado de una casilla por la que PASA suma PesoPasoJuntoEnemigo
+///   a su coste (al pasar por ahi, la unidad pierde -1 de ataque y -1 de defensa). Asi A* rodea a los enemigos si puede.
+///   La casilla de destino no cuenta: pararse junto a un enemigo (por ejemplo, para atacarlo) no penaliza.
 /// </summary>
 public static class AEstrella
 {
@@ -65,7 +66,7 @@ public static class AEstrella
                 (HexCelda, int) clave = (vecino, limitado ? pasos : 0);
                 if (cerrada.Contains(clave)) continue;
 
-                int g = actual.g + CostePaso(vecino, unidad, jugadorId, pesoEstructuras, esAtaque, pesoMovimiento, pesoTropas);
+                int g = actual.g + CostePaso(vecino, unidad, jugadorId, pesoEstructuras, esAtaque, pesoMovimiento, pesoTropas, vecino == destino);
 
                 if (abiertos.TryGetValue(clave, out NodoA existente))
                 {
@@ -99,7 +100,7 @@ public static class AEstrella
     /// Puntos de movimiento de la casilla para la unidad (x pesoMovimiento) + riesgo de tropas + riesgo de estructuras.
     /// Nunca menor que 1, asi la heuristica (distancia hexagonal) es admisible.
     /// </summary>
-    private static int CostePaso(HexCelda celda, Unidad unidad, int jugadorId, float pesoEstructuras, bool esAtaque, float pesoMovimiento, float pesoTropas)
+    private static int CostePaso(HexCelda celda, Unidad unidad, int jugadorId, float pesoEstructuras, bool esAtaque, float pesoMovimiento, float pesoTropas, bool esDestino)
     {
         InfluenceMapManager influencia = InfluenceMapManager.Instancia;
 
@@ -119,7 +120,7 @@ public static class AEstrella
         int penalizacionTropas = Mathf.RoundToInt(riesgoTropas * pesoTropas);
         int penalizacionEstructuras = Mathf.RoundToInt(riesgoEstructuras * pesoEstructuras);
         int bando = unidad != null ? unidad.jugadorId : jugadorId;
-        int penalizacionPaso = Unidad.EnemigosVecinos(celda, bando).Count * PesoPasoJuntoEnemigo;
+        int penalizacionPaso = esDestino ? 0 : Unidad.EnemigosVecinos(celda, bando).Count * PesoPasoJuntoEnemigo;
         int coste = Mathf.Max(1, costeTerreno + penalizacionTropas + penalizacionEstructuras + penalizacionPaso);
 
         if (MostrarDepuracion && riesgoTropas > 0f)

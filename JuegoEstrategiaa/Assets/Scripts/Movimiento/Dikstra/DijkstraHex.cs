@@ -41,7 +41,7 @@ public static class DijkstraHex
     /// - bloquearTodasUnidades: cualquier unidad bloquea (como A* y Unidad.CasillasAlcanzables).
     ///   Si es false, solo bloquean las unidades de otro bando que 'unidad'.
     /// - maxPuntos: no gasta más puntos que estos (los que le quedan en el turno).
-    /// - maxPasos: no recorre más casillas que estas (su rango de movimiento en un desplazamiento).
+    /// - maxPasos: no recorre más casillas que estas (las que le quedan de su rango de movimiento este turno).
     ///   Con este límite una casilla puede alcanzarse por una ruta barata pero larga o por otra cara pero corta:
     ///   cada (casilla, casillas recorridas) se guarda aparte para no perder la que sí cabe en el rango.
     /// - registrarOcupadas: las casillas con unidad que bloquea se guardan (marcadas 'ocupada') aunque no se atraviesan.
@@ -209,7 +209,7 @@ public static class DijkstraHex
 
         var rutas = CalcularMapaRutas(unidad.CeldaActual, mapaCeldas, unidad,
             ignorarUnidades: false, bloquearTodasUnidades: true, maxPuntos: puntos,
-            maxPasos: unidad.rangoMovimientoCasillas);
+            maxPasos: unidad.CasillasDisponibles());
 
         foreach (var kvp in rutas)
         {

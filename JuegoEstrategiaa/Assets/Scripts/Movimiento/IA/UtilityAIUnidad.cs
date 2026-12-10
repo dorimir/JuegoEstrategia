@@ -440,13 +440,10 @@ public class UtilityAIUnidad : MonoBehaviour
         // Seguridad: 1 - (dano que puede recibir alli / vida que le queda)
         int danio = 0;
         if (danioEnemigo != null) danioEnemigo.TryGetValue(celda, out danio);
-        // Regla "pasar junto a un enemigo": si entra en una casilla junto a enemigos, pierde 1 de defensa por cada uno
-        // (es lo minimo; A* ya intenta que el camino no pase junto a otros). En su propia casilla no se aplica.
-        int perdidaAlEntrar = celda != unidad.CeldaActual ? Unidad.EnemigosVecinos(celda, unidad.jugadorId).Count : 0;
+        // Regla "pasar junto a un enemigo": solo penaliza al PASAR; pararse en una casilla junto a enemigos no
+        // (A* ya intenta que el camino no pase junto a otros), asi que la seguridad no resta nada por eso.
         int vida = VidaRestante(unidad);
-        float seguridad = perdidaAlEntrar >= vida
-            ? 0f   // moriria al llegar: el veto la descarta
-            : 1f - Mathf.Clamp01((float)danio / (vida - perdidaAlEntrar));
+        float seguridad = 1f - Mathf.Clamp01((float)danio / vida);
 
         // Cobertura: bonus de defensa del terreno sobre el maximo que cuenta en combate
         int tope = CombateManager.Instancia != null ? Mathf.Max(1, CombateManager.Instancia.topeBonoDefensaTerreno) : 2;

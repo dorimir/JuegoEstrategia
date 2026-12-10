@@ -214,7 +214,7 @@ public class SpawnManager : MonoBehaviour
             HexCelda origen = unidad.CeldaActual;
             if (origen == null) continue;
 
-            List<HexCelda> destinosValidos = ObtenerCeldasAlcanzablesLibres(origen, unidad.rangoMovimientoCasillas, mapa);
+            List<HexCelda> destinosValidos = ObtenerCeldasAlcanzablesLibres(origen, unidad.CasillasDisponibles(), mapa);
             if (destinosValidos.Count == 0) continue;
 
             HexCelda destino = destinosValidos[Random.Range(0, destinosValidos.Count)];

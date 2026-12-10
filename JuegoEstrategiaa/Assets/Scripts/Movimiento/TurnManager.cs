@@ -66,6 +66,8 @@ public class TurnManager : MonoBehaviour
     // Registro de combate y movimiento
     private readonly List<DeclaracionAtaque> ataquesDeclarados = new List<DeclaracionAtaque>();
     private readonly Dictionary<Unidad, int> puntosMovimientoRestantes = new Dictionary<Unidad, int>();
+    // Casillas que le quedan a cada unidad este turno (su rango de movimiento, que se gasta como los puntos)
+    private readonly Dictionary<Unidad, int> casillasMovimientoRestantes = new Dictionary<Unidad, int>();
     private readonly Dictionary<Unidad, HexCelda> ultimaCeldaRegistrada = new Dictionary<Unidad, HexCelda>();
     private readonly List<string> ultimosReportesCombate = new List<string>();
 
@@ -535,6 +537,7 @@ public class TurnManager : MonoBehaviour
 
         // Reiniciar y registrar puntos de movimiento para las unidades del jugador activo
         puntosMovimientoRestantes.Clear();
+        casillasMovimientoRestantes.Clear();
         ultimaCeldaRegistrada.Clear();
 
         foreach (Unidad u in Unidad.Todas)
@@ -547,6 +550,7 @@ public class TurnManager : MonoBehaviour
 
                 // Cada unidad empieza la fase con todos sus puntos de movimiento del turno
                 puntosMovimientoRestantes[u] = u.PuntosMovimientoPorTurno;
+                casillasMovimientoRestantes[u] = u.rangoMovimientoCasillas;
                 // Una unidad recien spawneada puede no tener casilla todavia:
                 // se registrara en cuanto la tenga (ActualizarSeguimientoMovimiento)
                 if (u.CeldaActual != null) ultimaCeldaRegistrada[u] = u.CeldaActual;
@@ -583,12 +587,20 @@ public class TurnManager : MonoBehaviour
                 }
 
                 puntosMovimientoRestantes[u] = Mathf.Max(0, puntosMovimientoRestantes[u] - distancia);
+
+                // Tambien se descuentan las CASILLAS recorridas del rango del turno
+                int casillas = Mathf.Max(u.CasillasUltimoMovimiento, HexGridUtils.CalcularDistanciaHex(
+                    new Vector2Int(celdaPrevia.q, celdaPrevia.r),
+                    new Vector2Int(u.CeldaActual.q, u.CeldaActual.r)));
+                if (!casillasMovimientoRestantes.ContainsKey(u)) casillasMovimientoRestantes[u] = u.rangoMovimientoCasillas;
+                casillasMovimientoRestantes[u] = Mathf.Max(0, casillasMovimientoRestantes[u] - casillas);
                 ultimaCeldaRegistrada[u] = u.CeldaActual;
 
-                Debug.Log($"[Movimiento] {u.name} gastó {distancia} puntos de movimiento. Puntos restantes: {puntosMovimientoRestantes[u]}.");
+                Debug.Log($"[Movimiento] {u.name} gastó {distancia} puntos de movimiento y {casillas} casillas. " +
+                          $"Le quedan {puntosMovimientoRestantes[u]} puntos y {casillasMovimientoRestantes[u]} casillas.");
 
-                // Si se agotó el movimiento, deseleccionar
-                if (puntosMovimientoRestantes[u] <= 0)
+                // Si se agotó el movimiento (puntos o casillas), deseleccionar
+                if (puntosMovimientoRestantes[u] <= 0 || casillasMovimientoRestantes[u] <= 0)
                 {
                     if (Unidad.Seleccionada == u)
                     {
@@ -603,6 +615,7 @@ public class TurnManager : MonoBehaviour
     public bool PuedeMoverseUnidad(Unidad u)
     {
         if (u == null) return false;
+        if (casillasMovimientoRestantes.TryGetValue(u, out int cas) && cas <= 0) return false;
         if (puntosMovimientoRestantes.TryGetValue(u, out int pts))
         {
             return pts > 0;
@@ -615,6 +628,13 @@ public class TurnManager : MonoBehaviour
     {
         if (u == null) return 0;
         return puntosMovimientoRestantes.TryGetValue(u, out int pts) ? pts : u.PuntosMovimientoPorTurno;
+    }
+
+    /// <summary>Casillas que le quedan a la unidad en esta fase (su rango de movimiento del turno).</summary>
+    public int CasillasMovimientoRestantes(Unidad u)
+    {
+        if (u == null) return 0;
+        return casillasMovimientoRestantes.TryGetValue(u, out int c) ? c : u.rangoMovimientoCasillas;
     }
 
     // -------------------------------------------------------------
@@ -856,7 +876,8 @@ public class TurnManager : MonoBehaviour
                 if (Unidad.Seleccionada != null && Unidad.Seleccionada.jugadorId == JugadorActual)
                 {
                     int pts = puntosMovimientoRestantes.ContainsKey(Unidad.Seleccionada) ? puntosMovimientoRestantes[Unidad.Seleccionada] : 0;
-                    GUILayout.Label($"Unidad: <b>{Unidad.Seleccionada.name}</b> (Movimiento restante: {pts})");
+                    int cas = CasillasMovimientoRestantes(Unidad.Seleccionada);
+                    GUILayout.Label($"Unidad: <b>{Unidad.Seleccionada.name}</b> (Movimiento restante: {pts} puntos, {cas} casillas)");
                 }
                 break;
 

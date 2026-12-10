@@ -112,7 +112,7 @@ MonoBehaviour:
   tablero: {fileID: 0}
   velocidad: 6
   coordenadaInicial: {x: 0, y: 0}
-  rangoMovimientoCasillas: 5
+  rangoMovimientoCasillas: 3
   puntosMovimiento: 4
   umbralRiesgoParada: 0.5
   terrenoFavorito: 1
