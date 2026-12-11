@@ -171,7 +171,7 @@ public class BTAIGlobal : MonoBehaviour
                         new AccionBT("Orden: capturar esa bandera", OrdenCapturarBandera)))),
             new SecuenciaBT("Atacar",
                 new CondicionBT("¿Mi equipo tiene influencia combinada moderada o alta?", InfluenciaCombinadaModeradaOAlta),
-                new CondicionBT("¿Hay un enemigo que una unidad libre puede matar este turno sin morir?", HayEnemigoQueUnaUnidadLibreGana),
+                new CondicionBT("¿Hay un enemigo que una unidad libre puede matar este turno sin morir, desde una casilla segura?", HayEnemigoQueUnaUnidadLibreGana),
                 new AccionBT("Elegir esa unidad (simulando el combate)", ElegirAtacante),
                 new AccionBT("Orden: atacar a ese enemigo", OrdenAtacar)),
             new SelectorBT("Avanzar",
@@ -720,6 +720,8 @@ public class BTAIGlobal : MonoBehaviour
     /// (CombateManager.Simular, contando el dano que otras unidades ya planean hacerle): sobrevive y lo MATA,
     /// sola o junto con ese dano planeado. Un ataque que no mata no cuenta: el dano se borra al final del turno.
     /// Entre los que mueren, prefiere el enemigo que mas vale (ataque + resistencia).
+    /// Ademas tiene que haber una casilla SEGURA desde la que atacarle (ver CasillaDeAtaqueSegura): si no,
+    /// la Utility AI la vetaria y la unidad se alejaria en vez de atacar.
     /// </summary>
     private bool HayEnemigoQueUnaUnidadLibreGana()
     {
@@ -733,6 +735,7 @@ public class BTAIGlobal : MonoBehaviour
                 pizarra.danioPlaneado.TryGetValue(e, out int yaPlaneado);
                 ResultadoCombate r = CombateManager.Simular(u, e, yaPlaneado);
                 if (r.atacanteMuere || !r.defensorMuere) continue;
+                if (!CasillaDeAtaqueSegura(u, e)) continue;
 
                 float valor = CombateManager.CalcularAtaque(e) + CombateManager.CalcularResistencia(e) - r.danioTotalAtacante;
                 if (valor > mejorValor)
@@ -744,6 +747,28 @@ public class BTAIGlobal : MonoBehaviour
             }
         }
         return pizarra.unidadElegida != null;
+    }
+
+    /// <summary>
+    /// ¿Puede 'u' llegar este turno (o quedarse) a una casilla desde la que ataque a 'e' y donde NO muera
+    /// en el turno del enemigo? Es la misma regla que el veto de la Utility AI (dano enemigo en la casilla,
+    /// MapaDanioEnemigo, menor que la vida que le queda), asi el arbol no da ordenes de ataque que la unidad
+    /// no puede cumplir.
+    /// </summary>
+    private bool CasillaDeAtaqueSegura(Unidad u, Unidad e)
+    {
+        Dictionary<HexCelda, int> danio = MapaDanioEnemigo();
+        int vida = Mathf.Max(1, CombateManager.CalcularResistencia(u) - u.DanioMarcado);
+
+        List<HexCelda> posiciones = DijkstraHex.ObtenerCasillasAlcanzablesTurno(u, pizarra.mapa);
+        posiciones.Add(u.CeldaActual);
+        foreach (HexCelda c in posiciones)
+        {
+            if (!DijkstraHex.AlcanzaDesde(u, c, e.CeldaActual, pizarra.mapa)) continue;
+            danio.TryGetValue(c, out int d);
+            if (d < vida) return true;
+        }
+        return false;
     }
 
     private bool ElegirAtacante()
