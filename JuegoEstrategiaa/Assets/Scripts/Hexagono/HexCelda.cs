@@ -3,10 +3,10 @@ using UnityEngine;
 // Tipos de terreno definidos en la especificacion
 public enum TipoTerreno
 {
-    Llanura,
+    [InspectorName("Llanura Nevada")] Llanura,
     Bosque,
-    Montana,
-    Agua,
+    [InspectorName("Monta\u00f1a")] Montana,
+    [InspectorName("Hielo")] Agua,
     Desierto,
     Cuartel,
     Bandera,
@@ -44,6 +44,13 @@ public class HexCelda : MonoBehaviour
 
     public Propietario propietario = Propietario.Nadie;
     public int influenciaTerreno = 0;
+
+    [Header("Sprites de terreno")]
+    public Sprite spriteNormal;       // hexagono liso (cuarteles, banderas...)
+    public Sprite spriteLlanura;      // Llanura Nevada
+    public Sprite spriteBosque;
+    public Sprite spriteMontana;
+    public Sprite spriteAgua;         // Hielo
 
     private SpriteRenderer spriteRenderer;
     private Color colorOriginal;
@@ -120,7 +127,30 @@ public class HexCelda : MonoBehaviour
                 break;
         }
 
+        PonerSprite(terreno);
         ActualizarVisualizacion();
+    }
+
+    // Pone el dibujo de su terreno. Si tiene dibujo, no se tine de color para que se vea tal cual
+    private void PonerSprite(TipoTerreno terreno)
+    {
+        if (spriteRenderer == null) return;
+
+        Sprite dibujo = null;
+        if (terreno == TipoTerreno.Llanura) dibujo = spriteLlanura;
+        else if (terreno == TipoTerreno.Bosque) dibujo = spriteBosque;
+        else if (terreno == TipoTerreno.Montana) dibujo = spriteMontana;
+        else if (terreno == TipoTerreno.Agua) dibujo = spriteAgua;
+
+        if (dibujo != null)
+        {
+            spriteRenderer.sprite = dibujo;
+            colorOriginal = Color.white;
+        }
+        else if (spriteNormal != null)
+        {
+            spriteRenderer.sprite = spriteNormal;
+        }
     }
 
     // Convierte un color escrito en hexadecimal ("#RRGGBB") en un Color de Unity
