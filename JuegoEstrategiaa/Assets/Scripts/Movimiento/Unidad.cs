@@ -118,7 +118,8 @@ public class Unidad : MonoBehaviour
             resistencia = puntosDefensa;
         }
 
-        int bonusAlcance = Mathf.Max(0, alcanceAtaque - 1);
+        // El alcance cuenta la mitad: amenaza una zona grande, pero son unidades fragiles
+        int bonusAlcance = Mathf.Max(0, alcanceAtaque - 1) / 2;
         influenciaTropaActual = Mathf.Max(1, 2 * ataque + resistencia + bonusAlcance);
         return influenciaTropaActual;
     }

@@ -155,8 +155,6 @@ public class UtilityAIUnidad : MonoBehaviour
     };
 
     [Header("Comun a todos los tipos")]
-    [Tooltip("Por debajo de esta fraccion de vida la unidad esta herida: el peso de la seguridad se duplica.")]
-    [Range(0f, 1f)] [SerializeField] private float umbralHerida = 0.35f;
     [Tooltip("Maximo de desplazamientos por turno (si le sobran puntos de movimiento, sigue moviendose).")]
     [Range(1, 5)] [SerializeField] private int maxDesplazamientos = 3;
     [Tooltip("Para hacer otro desplazamiento, la nueva casilla tiene que mejorar la utilidad al menos esto.")]
@@ -318,7 +316,7 @@ public class UtilityAIUnidad : MonoBehaviour
             }
         }
 
-        // 3. Pesos de la orden segun su tipo (si esta herida, la seguridad pesa el doble) normalizados a suma 1
+        // 3. Pesos de la orden segun su tipo, normalizados a suma 1
         PesosMovimiento w = PesosNormalizados();
 
         // 4. Puntuar cada casilla y quedarse con la mejor (a igualdad, la actual: no moverse sin motivo)
@@ -480,14 +478,14 @@ public class UtilityAIUnidad : MonoBehaviour
             case OrdenTactica.CapturarBanderas:
             case OrdenTactica.Avanzar:
                 if (celda == objetivoEstrategico) tactico = 1f;
-                else if (libres > 0 && FraccionVida() > 0.5f) tactico = 0.3f;   // hostigar de camino, si esta sana
+                else if (libres > 0) tactico = 0.3f;   // hostigar de camino
                 break;
         }
 
         return new Vector4(cercania, seguridad, cobertura, tactico);
     }
 
-    /// <summary>Pesos de la orden actual SEGUN SU TIPO; si la unidad esta herida, la seguridad pesa el doble. Siempre suman 1.</summary>
+    /// <summary>Pesos de la orden actual SEGUN SU TIPO. Siempre suman 1.</summary>
     private PesosMovimiento PesosNormalizados()
     {
         PerfilUtilidad perfil = Perfil;
@@ -500,8 +498,6 @@ public class UtilityAIUnidad : MonoBehaviour
             case OrdenTactica.CapturarBanderas: p = perfil.capturar; break;
             default: p = perfil.avanzar; break;
         }
-        if (FraccionVida() < umbralHerida) p.seguridad *= 2f;
-
         float suma = p.cercania + p.seguridad + p.cobertura + p.tactico;
         if (suma <= 0f) return new PesosMovimiento(0.25f, 0.25f, 0.25f, 0.25f);
         return new PesosMovimiento(p.cercania / suma, p.seguridad / suma, p.cobertura / suma, p.tactico / suma);
@@ -725,11 +721,6 @@ public class UtilityAIUnidad : MonoBehaviour
     private static int VidaRestante(Unidad u)
     {
         return Mathf.Max(1, CombateManager.CalcularResistencia(u) - u.DanioMarcado);
-    }
-
-    private float FraccionVida()
-    {
-        return (float)VidaRestante(unidad) / Mathf.Max(1, CombateManager.CalcularResistencia(unidad));
     }
 
     private static int Coste(Dictionary<HexCelda, InfoRutaHex> rutas, HexCelda celda)

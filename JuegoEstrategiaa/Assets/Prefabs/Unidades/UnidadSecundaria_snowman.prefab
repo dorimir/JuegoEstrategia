@@ -121,7 +121,7 @@ MonoBehaviour:
   tipoUnidad: 1
   puntosAtaque: 1
   puntosDefensa: 1
-  influenciaTropaActual: 8
+  influenciaTropaActual: 5
   esAtaque: 0
   alcanceAtaque: 6
   tipoAtaque: 3
