@@ -303,7 +303,7 @@ public static class DijkstraHex
 
     /// <summary>
     /// P11: Para cada casilla, ¿cuántos enemigos pueden llegar a ella en su próximo turno?
-    /// (Con todos sus puntos del turno; puede repartirlos en varios desplazamientos, así que el rango no limita aquí.)
+    /// (Con todos sus puntos y todo su rango de casillas del turno: los dos límites que tiene al moverse.)
     /// - Una casilla ocupada (por ejemplo, mi unidad sobre mi bandera) también cuenta si el enemigo puede llegar junto a ella.
     /// - contarAtaque: cuenta además las casillas que el enemigo puede atacar desde donde llega (su alcance de ataque).
     /// - sumarAtaque: en vez de contar enemigos (1 por enemigo), suma su ATAQUE: el daño que pueden hacer en esa casilla.
@@ -320,7 +320,8 @@ public static class DijkstraHex
 
             var rutasEnemigo = CalcularMapaRutas(u.CeldaActual, mapaCeldas, u,
                 ignorarUnidades: false, bloquearTodasUnidades: true,
-                maxPuntos: u.PuntosMovimientoPorTurno, registrarOcupadas: true);
+                maxPuntos: u.PuntosMovimientoPorTurno, registrarOcupadas: true,
+                maxPasos: u.rangoMovimientoCasillas);
 
             HashSet<HexCelda> amenazadas = new HashSet<HexCelda>();
             foreach (var kvp in rutasEnemigo)
