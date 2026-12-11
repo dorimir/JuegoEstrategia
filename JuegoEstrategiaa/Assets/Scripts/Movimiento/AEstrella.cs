@@ -12,6 +12,7 @@ using UnityEngine;
 /// - Regla "pasar junto a un enemigo": cada enemigo al lado de una casilla por la que PASA suma PesoPasoJuntoEnemigo
 ///   a su coste (al pasar por ahi, la unidad pierde -1 de ataque y -1 de defensa). Asi A* rodea a los enemigos si puede.
 ///   La casilla de destino no cuenta: pararse junto a un enemigo (por ejemplo, para atacarlo) no penaliza.
+/// - Lista abierta en un MonticuloBinario (O(log V) por nodo) y lista cerrada en un HashSet (O(1)): O(V log V) en total.
 /// </summary>
 public static class AEstrella
 {
@@ -37,18 +38,23 @@ public static class AEstrella
 
         // Con limite de casillas, una misma casilla puede alcanzarse con distintas casillas recorridas:
         // se guardan por separado para no perder un camino mas corto aunque sea algo mas caro.
-        List<NodoA> abierta = new List<NodoA>();
+        // Lista abierta = monticulo binario (sacar el de menor f en O(log n));
+        // 'abiertos' guarda el mejor nodo de cada clave y 'cerrada' las ya expandidas (consultas O(1)).
+        MonticuloBinario<NodoA> abierta = new MonticuloBinario<NodoA>(CompararNodos);
         Dictionary<(HexCelda, int), NodoA> abiertos = new Dictionary<(HexCelda, int), NodoA>();
         HashSet<(HexCelda, int)> cerrada = new HashSet<(HexCelda, int)>();
+        int llegadas = 0;
 
-        NodoA raiz = new NodoA(inicio, null, 0, Distancia(inicio, destino), 0);
-        abierta.Add(raiz);
+        NodoA raiz = new NodoA(inicio, null, 0, Distancia(inicio, destino), 0) { orden = llegadas++ };
+        abierta.Meter(raiz);
         abiertos[(inicio, 0)] = raiz;
 
         while (abierta.Count > 0)
         {
-            NodoA actual = SacarMejor(abierta);
+            NodoA actual = abierta.SacarMenor();
             (HexCelda, int) claveActual = (actual.celda, limitado ? actual.pasos : 0);
+            // Copia vieja de un nodo que despues se mejoro (el monticulo no puede cambiar su prioridad): se ignora
+            if (cerrada.Contains(claveActual) || !abiertos.TryGetValue(claveActual, out NodoA vigente) || vigente != actual) continue;
             abiertos.Remove(claveActual);
 
             if (actual.celda == destino) return Reconstruir(actual);
@@ -72,16 +78,16 @@ public static class AEstrella
                 {
                     if (g < existente.g)
                     {
-                        existente.g = g;
-                        existente.f = g + existente.h;
-                        existente.padre = actual;
-                        existente.pasos = pasos;
+                        // Camino mejor: se mete de nuevo con el coste nuevo (conserva su orden de llegada)
+                        NodoA mejorado = new NodoA(vecino, actual, g, existente.h, pasos) { orden = existente.orden };
+                        abierta.Meter(mejorado);
+                        abiertos[clave] = mejorado;
                     }
                 }
                 else
                 {
-                    NodoA nuevo = new NodoA(vecino, actual, g, h, pasos);
-                    abierta.Add(nuevo);
+                    NodoA nuevo = new NodoA(vecino, actual, g, h, pasos) { orden = llegadas++ };
+                    abierta.Meter(nuevo);
                     abiertos[clave] = nuevo;
                 }
             }
@@ -131,17 +137,12 @@ public static class AEstrella
         return coste;
     }
 
-    private static NodoA SacarMejor(List<NodoA> abierta)
+    /// <summary>Menor f; a igualdad, el mas cercano al destino (menor h); despues, el que llego antes.</summary>
+    private static int CompararNodos(NodoA a, NodoA b)
     {
-        int mejor = 0;
-        for (int i = 1; i < abierta.Count; i++)
-        {
-            // Menor f; a igualdad, el mas cercano al destino
-            if (abierta[i].f < abierta[mejor].f || (abierta[i].f == abierta[mejor].f && abierta[i].h < abierta[mejor].h)) mejor = i;
-        }
-        NodoA nodo = abierta[mejor];
-        abierta.RemoveAt(mejor);
-        return nodo;
+        if (a.f != b.f) return a.f.CompareTo(b.f);
+        if (a.h != b.h) return a.h.CompareTo(b.h);
+        return a.orden.CompareTo(b.orden);
     }
 
     private static List<HexCelda> Reconstruir(NodoA final)

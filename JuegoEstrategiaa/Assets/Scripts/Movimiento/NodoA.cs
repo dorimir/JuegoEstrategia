@@ -7,6 +7,7 @@ public class NodoA
     public int h;       // estimacion hasta el destino
     public int f;       // g + h
     public int pasos;   // casillas recorridas desde el inicio (para respetar el rango de movimiento)
+    public int orden;   // orden de llegada a la lista abierta (ultimo desempate: el que llego antes)
 
     public NodoA(HexCelda celda, NodoA padre, int g, int h, int pasos = 0)
     {
