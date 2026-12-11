@@ -109,9 +109,9 @@ public class BTAIGlobal : MonoBehaviour
             new SelectorBT("?",
                 new SecuenciaBT("Reclutar una unidad",
                     new CondicionBT("¿Tengo suficientes monedas para la unidad mas barata?", TenemosMonedasParaLaMasBarata),
-                    new CondicionBT("¿Existe al menos un cuartel propio libre?", HayCuartelPropioConCasillaLibre),
-                    new CondicionBT("¿Existe al menos un cuartel sin ningun enemigo al lado?", HayCuartelSinEnemigoAlLado),
-                    new AccionBT("Elegir uno de esos cuarteles", ElegirCuartelSinEnemigoAlLado),
+                    new CondicionBT("¿Hay al menos una casilla de reclutamiento libre?", HayCuartelPropioConCasillaLibre),
+                    new CondicionBT("¿La unidad nueva tendria salida desde alguna casilla de reclutamiento libre?", HayCuartelConSalida),
+                    new AccionBT("Elegir al azar una casilla de reclutamiento con salida", ElegirCuartelConSalida),
                     new SelectorBT("Elegir y reclutar tipo de unidad",
                         new SecuenciaBT("Baja influencia de tropas",
                             new CondicionBT("¿Mi equipo tiene baja influencia de tropas frente al enemigo?", BajaInfluenciaDeTropas),
@@ -342,47 +342,76 @@ public class BTAIGlobal : MonoBehaviour
         return false;
     }
 
-    /// <summary>Cuarteles mios con casilla libre y sin ninguna unidad enemiga al lado.</summary>
-    private List<HexCelda> CuartelesSinEnemigoAlLado()
+    /// <summary>
+    /// ¿Una unidad que aparece en esta casilla podria salir de la zona del cuartel?
+    /// Busca (en anchura) un camino por casillas transitables (sin agua, sin cuartel y sin ninguna unidad)
+    /// hasta una casilla que ya no esta pegada al cuartel. Si todas las salidas estan tapadas (por enemigos,
+    /// aliados o el borde del mapa), reclutar ahi seria malgastar monedas: la unidad no podria moverse.
+    /// </summary>
+    private bool TieneSalida(HexCelda inicio, HexCelda cuartel)
+    {
+        HashSet<HexCelda> zona = new HashSet<HexCelda>(HexGridUtils.ObtenerVecinos(new Vector2Int(cuartel.q, cuartel.r), pizarra.mapa));
+        HashSet<HexCelda> visitadas = new HashSet<HexCelda> { inicio };
+        Queue<HexCelda> frontera = new Queue<HexCelda>();
+        frontera.Enqueue(inicio);
+        while (frontera.Count > 0)
+        {
+            HexCelda actual = frontera.Dequeue();
+            foreach (HexCelda v in HexGridUtils.ObtenerVecinos(new Vector2Int(actual.q, actual.r), pizarra.mapa))
+            {
+                if (v == null || visitadas.Contains(v) || !AEstrella.EsTransitable(v)) continue;
+                if (!zona.Contains(v)) return true;   // ya ha salido de la zona del cuartel
+                visitadas.Add(v);
+                frontera.Enqueue(v);
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Casillas de reclutamiento (las libres junto al cuartel) desde las que una unidad nueva podria salir.</summary>
+    private List<HexCelda> CasillasConSalida(HexCelda cuartel)
+    {
+        List<HexCelda> lista = new List<HexCelda>();
+        foreach (HexCelda c in CasillasLibresJunto(cuartel)) if (TieneSalida(c, cuartel)) lista.Add(c);
+        return lista;
+    }
+
+    /// <summary>Cuarteles mios con al menos una casilla libre con salida.</summary>
+    private List<HexCelda> CuartelesConSalida()
     {
         List<HexCelda> lista = new List<HexCelda>();
         foreach (HexCelda cuartel in MisCuarteles())
         {
-            if (CasillasLibresJunto(cuartel).Count > 0 && EnemigosCerca(cuartel, 1).Count == 0) lista.Add(cuartel);
+            if (CasillasConSalida(cuartel).Count > 0) lista.Add(cuartel);
         }
         return lista;
     }
 
-    private bool HayCuartelSinEnemigoAlLado() => CuartelesSinEnemigoAlLado().Count > 0;
-
-    /// <summary>De esos cuarteles, el que menos enemigos pueden alcanzar el proximo turno (Dijkstra).</summary>
-    private bool ElegirCuartelSinEnemigoAlLado()
-    {
-        HexCelda mejor = null;
-        int menosEnemigos = int.MaxValue;
-        foreach (HexCelda cuartel in CuartelesSinEnemigoAlLado())
-        {
-            int enemigos = EnemigosQuePuedenLlegarAlCuartel(cuartel);
-            if (enemigos < menosEnemigos) { menosEnemigos = enemigos; mejor = cuartel; }
-        }
-        return ElegirCuartel(mejor);
-    }
+    private bool HayCuartelConSalida() => CuartelesConSalida().Count > 0;
 
     /// <summary>
-    /// "Pulsar" un cuartel: se guardan sus casillas libres y se elige la mas segura (Dijkstra):
-    /// la que menos enemigos pueden alcanzar y, a igualdad, la de menos riesgo en el mapa de influencia.
+    /// Uno de esos cuarteles al azar (en este mapa cada bando tiene uno). No se mira cual es mas seguro:
+    /// la unidad nueva se mueve en la fase de movimiento de este mismo turno, y su Utility AI nunca
+    /// elige una casilla donde moriria si tiene otra segura.
     /// </summary>
+    private bool ElegirCuartelConSalida()
+    {
+        List<HexCelda> cuarteles = CuartelesConSalida();
+        if (cuarteles.Count == 0) return false;
+        return ElegirCuartel(cuarteles[UnityEngine.Random.Range(0, cuarteles.Count)]);
+    }
+
+    /// <summary>"Pulsar" un cuartel: se guardan sus casillas de reclutamiento CON SALIDA y se elige una al azar.</summary>
     private bool ElegirCuartel(HexCelda cuartel)
     {
         if (cuartel == null) return false;
 
-        List<HexCelda> libres = CasillasLibresJunto(cuartel);
+        List<HexCelda> libres = CasillasConSalida(cuartel);
         if (libres.Count == 0) return false;
 
         pizarra.cuartelElegido = cuartel;
         pizarra.casillasLibresCuartel = libres;
-        HexCelda segura = DijkstraHex.ObtenerCasillaReclutamientoMasSegura(cuartel, MiPropietario(), pizarra.mapa);
-        pizarra.celdaSpawn = (segura != null && libres.Contains(segura)) ? segura : libres[0];
+        pizarra.celdaSpawn = libres[UnityEngine.Random.Range(0, libres.Count)];
         return true;
     }
 
@@ -1111,21 +1140,6 @@ public class BTAIGlobal : MonoBehaviour
             if (v != null && v.costeMovimiento < 999 && Unidad.EnCelda(v) == null) libres.Add(v);
         }
         return libres;
-    }
-
-    /// <summary>
-    /// Cuantos enemigos pueden llegar en su proximo turno al cuartel o a una casilla pegada a el
-    /// (= el valor mas alto del mapa de peligro de Dijkstra en esa zona).
-    /// </summary>
-    private int EnemigosQuePuedenLlegarAlCuartel(HexCelda cuartel)
-    {
-        Dictionary<HexCelda, int> peligro = MapaPeligro();
-        int maximo = 0;
-        foreach (HexCelda c in HexGridUtils.ObtenerCasillasEnRango(cuartel, 1, pizarra.mapa))
-        {
-            if (c != null && peligro.TryGetValue(c, out int n)) maximo = Mathf.Max(maximo, n);
-        }
-        return maximo;
     }
 
     private List<Unidad> EnemigosCerca(HexCelda celda, int radio)
