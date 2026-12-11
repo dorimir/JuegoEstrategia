@@ -66,6 +66,8 @@ public class BTAIGlobal : MonoBehaviour
     [Range(0f, 1f)] [SerializeField] private float umbralRiesgoBandera = 0.5f;
     [Tooltip("Baja influencia de tropas: Protectores que quiere tener antes de reclutar Alto Alcance.")]
     [SerializeField] private int maxProtectores = 2;
+    [Tooltip("Maximo de unidades que se juntan para matar a un enemigo en el mismo turno (ataque en grupo).")]
+    [Range(1, 4)] [SerializeField] private int maxAtacantesGrupo = 3;
     [Tooltip("Baja influencia de estructuras: unidades Alto RM que quiere tener antes de reclutar Alto Alcance.")]
     [SerializeField] private int maxAltoMovimiento = 2;
     [Tooltip("Preferencia por robar banderas del enemigo: cuentan como si estuvieran estas casillas mas cerca (efecto doble: yo gano y el pierde).")]
@@ -171,7 +173,7 @@ public class BTAIGlobal : MonoBehaviour
                         new AccionBT("Orden: capturar esa bandera", OrdenCapturarBandera)))),
             new SecuenciaBT("Atacar",
                 new CondicionBT("¿Mi equipo tiene influencia combinada moderada o alta?", InfluenciaCombinadaModeradaOAlta),
-                new CondicionBT("¿Hay un enemigo que una unidad libre puede matar este turno sin morir, desde una casilla segura?", HayEnemigoQueUnaUnidadLibreGana),
+                new CondicionBT("¿Hay un enemigo que una unidad libre (o un grupo de hasta 3) puede matar este turno sin morir, desde casillas seguras?", HayEnemigoQueUnaUnidadLibreGana),
                 new AccionBT("Elegir esa unidad (simulando el combate)", ElegirAtacante),
                 new AccionBT("Orden: atacar a ese enemigo", OrdenAtacar)),
             new SelectorBT("Avanzar",
@@ -745,37 +747,111 @@ public class BTAIGlobal : MonoBehaviour
     // ---------------- Atacar ----------------
 
     /// <summary>
-    /// Busca una unidad libre que pueda llegar y atacar a un enemigo este turno (Dijkstra) y GANE el combate
-    /// (CombateManager.Simular, contando el dano que otras unidades ya planean hacerle): sobrevive y lo MATA,
-    /// sola o junto con ese dano planeado. Un ataque que no mata no cuenta: el dano se borra al final del turno.
-    /// Entre los que mueren, prefiere el enemigo que mas vale (ataque + resistencia).
-    /// Ademas tiene que haber una casilla SEGURA desde la que atacarle (ver CasillaDeAtaqueSegura): si no,
-    /// la Utility AI la vetaria y la unidad se alejaria en vez de atacar.
+    /// Ataque en grupo ("fuego concentrado"). El dano se borra al final del turno, asi que un ataque solo sirve si mata,
+    /// y casi ningun enemigo muere con un solo golpe (ataque 1-3 contra resistencia 3-4). Por eso se buscan GRUPOS:
+    /// 1. Atacantes posibles de cada enemigo: unidades libres que llegan a atacarle este turno (Dijkstra), desde una
+    ///    casilla SEGURA (ver CasillaDeAtaqueSegura) y que SOBREVIVEN a su contraataque (CombateManager.Simular).
+    /// 2. Con los mas fuertes primero, se suman ataques hasta cubrir la vida que le queda (resistencia - dano marcado
+    ///    - dano que mis unidades ya planean hacerle). El grupo es el menor numero de unidades que lo mata (como mucho
+    ///    maxAtacantesGrupo); si no llega, ese enemigo no se ataca.
+    /// 3. Se elige el enemigo que necesita menos atacantes; a igualdad, el que mas vale (ataque + resistencia).
+    /// El grupo se guarda en la pizarra y en cada tick recibe la orden el siguiente; antes se comprueba que el plan
+    /// sigue saliendo con el dano ya planeado. Ningun atacante muere: solo entran los que sobreviven al contraataque.
     /// </summary>
     private bool HayEnemigoQueUnaUnidadLibreGana()
     {
-        float mejorValor = float.MinValue;
         pizarra.unidadElegida = null;
         pizarra.enemigoObjetivo = null;
+
+        // Ya hay un ataque en grupo en marcha: le toca al siguiente
+        if (SiguienteDelGrupo()) return true;
+
+        // Atacantes posibles de cada enemigo
+        Dictionary<Unidad, List<Unidad>> atacantes = new Dictionary<Unidad, List<Unidad>>();
         foreach (Unidad u in UnidadesLibres())
         {
             foreach (Unidad e in DijkstraHex.ObtenerEnemigosAtacablesEsteTurno(u, pizarra.mapa))
             {
-                pizarra.danioPlaneado.TryGetValue(e, out int yaPlaneado);
-                ResultadoCombate r = CombateManager.Simular(u, e, yaPlaneado);
-                if (r.atacanteMuere || !r.defensorMuere) continue;
+                if (CombateManager.Simular(u, e).atacanteMuere) continue;   // moriria en el contraataque
                 if (!CasillaDeAtaqueSegura(u, e)) continue;
-
-                float valor = CombateManager.CalcularAtaque(e) + CombateManager.CalcularResistencia(e) - r.danioTotalAtacante;
-                if (valor > mejorValor)
-                {
-                    mejorValor = valor;
-                    pizarra.unidadElegida = u;
-                    pizarra.enemigoObjetivo = e;
-                }
+                if (!atacantes.TryGetValue(e, out List<Unidad> lista)) atacantes[e] = lista = new List<Unidad>();
+                lista.Add(u);
             }
         }
-        return pizarra.unidadElegida != null;
+
+        // El enemigo que mata el grupo mas pequeno (a igualdad, el que mas vale)
+        Unidad mejorEnemigo = null;
+        List<Unidad> mejorGrupo = null;
+        float mejorValor = float.MinValue;
+        foreach (KeyValuePair<Unidad, List<Unidad>> par in atacantes)
+        {
+            Unidad e = par.Key;
+            int falta = VidaQueLeQueda(e);
+            if (falta <= 0) continue;   // ya va a morir con lo planeado
+
+            List<Unidad> candidatos = new List<Unidad>(par.Value);
+            candidatos.Sort((a, b) => CombateManager.CalcularAtaque(b).CompareTo(CombateManager.CalcularAtaque(a)));
+            List<Unidad> grupo = new List<Unidad>();
+            int suma = 0;
+            foreach (Unidad u in candidatos)
+            {
+                if (suma >= falta || grupo.Count >= maxAtacantesGrupo) break;
+                grupo.Add(u);
+                suma += CombateManager.CalcularAtaque(u);
+            }
+            if (suma < falta) continue;
+
+            float valor = CombateManager.CalcularAtaque(e) + CombateManager.CalcularResistencia(e);
+            if (mejorGrupo == null || grupo.Count < mejorGrupo.Count || (grupo.Count == mejorGrupo.Count && valor > mejorValor))
+            {
+                mejorEnemigo = e;
+                mejorGrupo = grupo;
+                mejorValor = valor;
+            }
+        }
+        if (mejorEnemigo == null) return false;
+
+        pizarra.objetivoGrupo = mejorEnemigo;
+        pizarra.grupoAtaque.AddRange(mejorGrupo);
+        if (mejorGrupo.Count > 1)
+        {
+            List<string> nombres = new List<string>();
+            foreach (Unidad u in mejorGrupo) nombres.Add(u.name);
+            Log($"ataque en grupo contra {mejorEnemigo.name} (le quedan {VidaQueLeQueda(mejorEnemigo)} de vida): {string.Join(", ", nombres)}.");
+        }
+        return SiguienteDelGrupo();
+    }
+
+    /// <summary>Vida que le queda a un enemigo contando el dano que mis unidades ya planean hacerle este turno.</summary>
+    private int VidaQueLeQueda(Unidad e)
+    {
+        pizarra.danioPlaneado.TryGetValue(e, out int planeado);
+        return CombateManager.CalcularResistencia(e) - e.DanioMarcado - planeado;
+    }
+
+    /// <summary>
+    /// Elige al siguiente atacante del grupo guardado, si el plan sigue saliendo: el enemigo vive, aun le falta vida
+    /// por quitar y los que quedan por mover la cubren. Si no, borra el grupo.
+    /// </summary>
+    private bool SiguienteDelGrupo()
+    {
+        Unidad e = pizarra.objetivoGrupo;
+        if (e != null && !e.EstaMuerta)
+        {
+            pizarra.grupoAtaque.RemoveAll(u => !EstaLibre(u));
+            int falta = VidaQueLeQueda(e);
+            int suma = 0;
+            foreach (Unidad u in pizarra.grupoAtaque) suma += CombateManager.CalcularAtaque(u);
+            if (falta > 0 && pizarra.grupoAtaque.Count > 0 && suma >= falta)
+            {
+                pizarra.unidadElegida = pizarra.grupoAtaque[0];
+                pizarra.enemigoObjetivo = e;
+                return true;
+            }
+        }
+        pizarra.objetivoGrupo = null;
+        pizarra.grupoAtaque.Clear();
+        return false;
     }
 
     /// <summary>
@@ -803,7 +879,8 @@ public class BTAIGlobal : MonoBehaviour
     private bool ElegirAtacante()
     {
         if (pizarra.unidadElegida == null || pizarra.enemigoObjetivo == null) return false;
-        Log($"{pizarra.unidadElegida.name} puede ganar el combate contra {pizarra.enemigoObjetivo.name}.");
+        Log($"{pizarra.unidadElegida.name} va a atacar a {pizarra.enemigoObjetivo.name}" +
+            (pizarra.grupoAtaque.Count > 1 ? $" (en grupo, quedan {pizarra.grupoAtaque.Count - 1} por mover)." : "."));
         return true;
     }
 

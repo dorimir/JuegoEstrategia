@@ -33,6 +33,10 @@ public class PizarraIA
     public Unidad aliadoEnPeligro;           // el que toca la campana
     public List<Unidad> candidatas = new List<Unidad>();   // unidades que cumplen la condicion anterior
 
+    // Ataque en grupo (dura toda la fase: cada tick da la orden de atacar al siguiente del grupo)
+    public Unidad objetivoGrupo;                              // enemigo que el grupo va a matar
+    public readonly List<Unidad> grupoAtaque = new List<Unidad>();   // atacantes que aun no han recibido la orden
+
     // ---------------- Movimiento: lo que ya se ha decidido este turno ----------------
     public readonly Dictionary<Unidad, Orden> ordenes = new Dictionary<Unidad, Orden>();
     public readonly Dictionary<Unidad, HexCelda> destinos = new Dictionary<Unidad, HexCelda>();
@@ -61,6 +65,8 @@ public class PizarraIA
         banderasConDefensor.Clear();
         banderasEnCaptura.Clear();
         danioPlaneado.Clear();
+        objetivoGrupo = null;
+        grupoAtaque.Clear();
         LimpiarSeleccion();
         TableroCambiado();
     }
