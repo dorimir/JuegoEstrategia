@@ -5,6 +5,8 @@ using UnityEngine;
 // Ensena encima de cada unidad de la IA la orden que le ha dado la IA global, por ejemplo "ORDEN: ATACAR".
 // Solo LEE el informe de UtilityAIUnidad: no cambia nada de la IA.
 // El color del texto dice como va la orden: en proceso, exito o fallo.
+// En la fase de ataque no hay ordenes nuevas (cada unidad decide sola si ataca): si una unidad ha declarado un ataque,
+// la etiqueta lo anade, por ejemplo "ORDEN: AVANZAR · ATACA A PAPÁ NOEL", en naranja.
 public class OrdenesIA : MonoBehaviour
 {
     [SerializeField] private GameObject prefabEtiqueta;              // prefab "EtiquetaOrden" (fondo + texto)
@@ -15,6 +17,7 @@ public class OrdenesIA : MonoBehaviour
     [SerializeField] private Color colorEnProceso = Color.white;
     [SerializeField] private Color colorExito = new Color(0.45f, 1f, 0.45f);
     [SerializeField] private Color colorFallo = new Color(1f, 0.4f, 0.4f);
+    [SerializeField] private Color colorAtaque = new Color(1f, 0.65f, 0.15f);
 
     private Dictionary<Unidad, GameObject> etiquetas = new Dictionary<Unidad, GameObject>();
 
@@ -39,8 +42,9 @@ public class OrdenesIA : MonoBehaviour
 
             GameObject etiqueta = etiquetas[u];
             TextMeshProUGUI texto = etiqueta.GetComponentInChildren<TextMeshProUGUI>();
-            texto.text = "ORDEN: " + NombreOrden(ia.Informe.orden);
-            texto.color = ColorEstado(ia.Informe.estado);
+            Unidad objetivo = ObjetivoDeclarado(u);
+            texto.text = "ORDEN: " + NombreOrden(ia.Informe.orden) + (objetivo != null ? " · ATACA A " + NombreUnidad(objetivo) : "");
+            texto.color = objetivo != null ? colorAtaque : ColorEstado(ia.Informe.estado);
             etiqueta.transform.position = Camera.main.WorldToScreenPoint(u.transform.position + alturaSobreUnidad);
             etiqueta.SetActive(true);
         }
@@ -59,6 +63,33 @@ public class OrdenesIA : MonoBehaviour
         {
             if (etiquetas[u] != null) Destroy(etiquetas[u]);
             etiquetas.Remove(u);
+        }
+    }
+
+    /// <summary>El enemigo al que esta unidad ha declarado un ataque en este turno, o null.</summary>
+    private static Unidad ObjetivoDeclarado(Unidad u)
+    {
+        if (TurnManager.Instancia == null) return null;
+        foreach (DeclaracionAtaque d in TurnManager.Instancia.AtaquesDeclarados)
+        {
+            if (d != null && d.Atacante == u) return d.Objetivo;
+        }
+        return null;
+    }
+
+    private static string NombreUnidad(Unidad u)
+    {
+        if (u == null) return "?";
+        string n = u.name.Replace("(Clone)", "").Replace("UnidadSecundaria_", "").Trim().ToLower();
+        switch (n)
+        {
+            case "unidad": return "PAPÁ NOEL";
+            case "reno": return "RENO";
+            case "dog": return "PERRO";
+            case "wolf": return "LOBO";
+            case "grinch": return "GRINCH";
+            case "snowman": return "MUÑECO DE NIEVE";
+            default: return n.ToUpper();
         }
     }
 

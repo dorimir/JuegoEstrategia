@@ -367,10 +367,15 @@ public class Unidad : MonoBehaviour
     }
 
     /// <summary>
-    /// Deja el tramo terminando en la casilla MAS LEJANA cuyo riesgo de tropas (mapa de influencia, 0..1,
-    /// sin contar su propia influencia) sea menor que umbralRiesgoParada. Si ninguna lo es,
-    /// termina en la menos peligrosa del tramo (puede ser quedarse donde esta).
+    /// Deja el tramo terminando en la casilla MAS LEJANA que sea una parada segura: riesgo de tropas (mapa de
+    /// influencia, 0..1, sin contar su propia influencia) menor que umbralRiesgoParada Y ningun enemigo al lado.
+    /// Si ninguna lo es, termina en la menos peligrosa del tramo (primero sin enemigos al lado; puede ser quedarse donde esta).
     /// </summary>
+    private float PeligroParada(InfluenceMapManager influencia, HexCelda celda)
+    {
+        return influencia.RiesgoTropasPara(this, celda) + EnemigosVecinos(celda, jugadorId).Count;
+    }
+
     private void RecortarHastaParadaSegura(List<HexCelda> tramo)
     {
         InfluenceMapManager influencia = InfluenceMapManager.Instancia;
@@ -380,18 +385,20 @@ public class Unidad : MonoBehaviour
         for (int i = tramo.Count - 1; i >= 1; i--)
         {
             if (EnCelda(tramo[i]) != null) continue;
-            if (influencia.RiesgoTropasPara(this, tramo[i]) < umbralRiesgoParada) { fin = i; break; }
+            if (influencia.RiesgoTropasPara(this, tramo[i]) < umbralRiesgoParada
+                && EnemigosVecinos(tramo[i], jugadorId).Count == 0) { fin = i; break; }
         }
 
         if (fin < 0)
         {
-            // Todo el tramo es peligroso: la parada con menos riesgo (0 = no moverse)
+            // Todo el tramo es peligroso: la parada con menos peligro (0 = no moverse).
+            // Cada enemigo al lado cuenta como 1 de riesgo extra, asi se prefiere una casilla sin enemigos al lado.
             fin = 0;
-            float menor = influencia.RiesgoTropasPara(this, tramo[0]);
+            float menor = PeligroParada(influencia, tramo[0]);
             for (int i = 1; i < tramo.Count; i++)
             {
                 if (EnCelda(tramo[i]) != null) continue;
-                float r = influencia.RiesgoTropasPara(this, tramo[i]);
+                float r = PeligroParada(influencia, tramo[i]);
                 if (r < menor) { menor = r; fin = i; }
             }
         }

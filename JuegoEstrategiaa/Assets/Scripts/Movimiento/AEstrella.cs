@@ -19,8 +19,12 @@ public static class AEstrella
     /// <summary>Activar solo para depurar: escribe en consola el coste de cada casilla con riesgo.</summary>
     public static bool MostrarDepuracion = false;
 
-    /// <summary>Coste extra por cada enemigo junto a una casilla (regla "pasar junto a un enemigo").</summary>
-    public static int PesoPasoJuntoEnemigo = 3;
+    /// <summary>
+    /// Coste extra por cada enemigo junto a una casilla (regla "pasar junto a un enemigo").
+    /// 10 es mas que lo que cuesta cualquier casilla de terreno (como mucho 8: montana penalizada 4 x peso de movimiento 2),
+    /// asi que dar una casilla de rodeo siempre sale mas barato que pasar junto a un enemigo.
+    /// </summary>
+    public static int PesoPasoJuntoEnemigo = 10;
 
     /// <param name="unidad">Unidad que se mueve: da el coste del terreno para ella. Si es null, se usa el coste base de la casilla.</param>
     /// <param name="maxPasos">Maximo de casillas del camino (el rango de movimiento de la unidad). Sin limite por defecto.
