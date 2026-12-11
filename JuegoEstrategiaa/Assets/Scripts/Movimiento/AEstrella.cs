@@ -5,7 +5,7 @@ using UnityEngine;
 /// A* sobre el tablero hexagonal. Planea el camino COMPLETO hasta la meta (dentro del rango de casillas
 /// si se pasa maxPasos); los puntos de movimiento no lo limitan aqui: la unidad recorre despues el tramo
 /// que pueda pagar y se para al quedarse sin puntos, como un coche sin gasolina (Unidad.TramoQuePuedeRecorrer).
-/// - Bloquean el paso: el agua (costeMovimiento >= 999) y CUALQUIER unidad (aliada o enemiga).
+/// - Bloquean el paso: el agua (costeMovimiento >= 999), los cuarteles y CUALQUIER unidad (aliada o enemiga).
 /// - Coste de cada paso = puntos de movimiento que gasta la unidad en esa casilla (Unidad.CosteMovimientoEn)
 ///   + riesgo de los mapas de influencia (0..1, sin negativos) multiplicado por sus pesos.
 ///   Asi el camino elegido evita las zonas dominadas por el enemigo aunque gaste algo mas de puntos.
@@ -90,10 +90,10 @@ public static class AEstrella
         return null;
     }
 
-    /// <summary>Se puede pisar: no es agua y no hay ninguna unidad (aliada o enemiga).</summary>
+    /// <summary>Se puede pisar: no es agua ni cuartel y no hay ninguna unidad (aliada o enemiga).</summary>
     public static bool EsTransitable(HexCelda celda)
     {
-        return celda != null && celda.costeMovimiento < 999 && Unidad.EnCelda(celda) == null;
+        return celda != null && celda.costeMovimiento < 999 && celda.terreno != TipoTerreno.Cuartel && Unidad.EnCelda(celda) == null;
     }
 
     /// <summary>

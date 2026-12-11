@@ -157,7 +157,7 @@ public static class DijkstraHex
     /// <summary>Puntos que gasta la unidad al entrar (los mismos que descuenta TurnManager).</summary>
     private static int CostePuntos(HexCelda celda, Unidad unidad)
     {
-        if (celda == null || celda.terreno == TipoTerreno.Agua || celda.costeMovimiento >= 999) return Unidad.CosteIntransitable;
+        if (celda == null || celda.terreno == TipoTerreno.Agua || celda.terreno == TipoTerreno.Cuartel || celda.costeMovimiento >= 999) return Unidad.CosteIntransitable;
         return unidad != null ? unidad.CosteMovimientoEn(celda) : Mathf.Max(1, celda.costeMovimiento);
     }
 
@@ -214,7 +214,7 @@ public static class DijkstraHex
         foreach (var kvp in rutas)
         {
             if (kvp.Key == unidad.CeldaActual) continue;
-            if (kvp.Key.terreno == TipoTerreno.Cuartel) continue;   // se puede pasar por encima, no terminar
+            if (kvp.Key.terreno == TipoTerreno.Cuartel) continue;   // en un cuartel no se puede entrar
             if (Unidad.EnCelda(kvp.Key) == null) validas[kvp.Key] = kvp.Value;
         }
         return validas;

@@ -301,16 +301,14 @@ public class MonedasYBanderas : MonoBehaviour
         if (textoBanderas != null) textoBanderas.text = $"{banderasJugador}/{totalBanderas}";
         if (textoBanderasEnemigas != null) textoBanderasEnemigas.text = $"{banderasIA}/{totalBanderas}";
         if (textoObjetivoBanderas != null)
-            textoObjetivoBanderas.text = $"Banderas: gana con {BanderasParaGanar(totalBanderas)}\n(la central vale 2)";
+            textoObjetivoBanderas.text = $"CONSIGUE {BanderasParaGanar(totalBanderas)} BANDERAS PARA GANAR";
 
         // Tropas: % de las unidades vivas del tablero (el antiguo contador de puntos)
         if (textoPuntosAliado != null) textoPuntosAliado.text = Mathf.RoundToInt(FraccionTropas(0) * 100) + "%";
         if (textoPuntosEnemigo != null) textoPuntosEnemigo.text = Mathf.RoundToInt(FraccionTropas(1) * 100) + "%";
         if (textoObjetivoTropas != null)
         {
-            int ronda = TurnManager.Instancia != null ? TurnManager.Instancia.NumeroTurno : 1;
-            string cuando = ronda >= rondaMinimaVictoriaTropas ? "" : $" (desde la ronda {rondaMinimaVictoriaTropas})";
-            textoObjetivoTropas.text = $"Tropas: gana con más del {Mathf.RoundToInt(fraccionTropasParaGanar * 100)} %{cuando}";
+            textoObjetivoTropas.text = $"CONSIGUE MÁS DEL {Mathf.RoundToInt(fraccionTropasParaGanar * 100)}% DE LAS TROPAS PARA GANAR";
         }
     }
 }

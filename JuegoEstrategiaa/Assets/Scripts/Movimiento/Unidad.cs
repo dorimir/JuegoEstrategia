@@ -302,7 +302,8 @@ public class Unidad : MonoBehaviour
     /// </summary>
     public int CosteMovimientoEn(HexCelda celda)
     {
-        if (celda == null || celda.costeMovimiento >= 999) return CosteIntransitable;
+        // Agua y cuarteles: no se puede entrar ni pasar por encima
+        if (celda == null || celda.costeMovimiento >= 999 || celda.terreno == TipoTerreno.Cuartel) return CosteIntransitable;
 
         int coste = Mathf.Max(1, celda.costeMovimiento);
         if (celda.terreno == terrenoFavorito) coste = Mathf.Max(1, coste - 1);
