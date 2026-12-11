@@ -123,6 +123,17 @@ public class TurnManager : MonoBehaviour
             ActualizarSeguimientoMovimiento();
         }
 
+        // Fuera de la fase de reclutamiento, impedir que se abra o quede abierto el menú de reclutamiento
+        if (FaseActual != FaseTurno.Reclutamiento && !TurnoDeIA && MenuSpawn.Instancia != null)
+        {
+            if (SelectionManager.Instancia != null &&
+                SelectionManager.Instancia.celdaSeleccionada != null &&
+                SelectionManager.Instancia.celdaSeleccionada.terreno == TipoTerreno.Cuartel)
+            {
+                MenuSpawn.Instancia.Cerrar();
+            }
+        }
+
         // En fase de ataque, resaltar rango de la unidad seleccionada
         if (FaseActual == FaseTurno.Ataque && !TurnoDeIA)
         {
@@ -171,6 +182,20 @@ public class TurnManager : MonoBehaviour
         {
             StopCoroutine(corrutinaFaseActiva);
             corrutinaFaseActiva = null;
+        }
+
+        // Solo permitir el menú de reclutamiento en la fase de Reclutamiento
+        if (MenuSpawn.Instancia != null)
+        {
+            if (FaseActual == FaseTurno.Reclutamiento)
+            {
+                MenuSpawn.Instancia.enabled = true;
+            }
+            else
+            {
+                MenuSpawn.Instancia.Cerrar();
+                MenuSpawn.Instancia.enabled = false;
+            }
         }
 
         switch (FaseActual)
@@ -532,8 +557,9 @@ public class TurnManager : MonoBehaviour
 
     private void PrepararFaseMovimiento()
     {
+        Unidad.Deseleccionar();
         Debug.Log($"<color=yellow>--- FASE 3: MOVIMIENTO (Jugador {JugadorActual + 1}) ---</color>");
-        Debug.Log("Mueve a tus unidades solo hasta que se agote su movimiento.");
+        Debug.Log("Mueve a tus unidades solo hasta que se agote su movimiento. El reclutamiento está bloqueado.");
 
         // Reiniciar y registrar puntos de movimiento para las unidades del jugador activo
         puntosMovimientoRestantes.Clear();
@@ -615,6 +641,7 @@ public class TurnManager : MonoBehaviour
     public bool PuedeMoverseUnidad(Unidad u)
     {
         if (u == null) return false;
+        if (FaseActual != FaseTurno.Movimiento) return false;
         if (casillasMovimientoRestantes.TryGetValue(u, out int cas) && cas <= 0) return false;
         if (puntosMovimientoRestantes.TryGetValue(u, out int pts))
         {
@@ -872,7 +899,7 @@ public class TurnManager : MonoBehaviour
                 break;
 
             case FaseTurno.Movimiento:
-                GUILayout.Label("<i>Mueve tus unidades hasta agotar sus puntos.</i>");
+                GUILayout.Label("<i>Mueve tus unidades hasta agotar sus puntos. Reclutamiento desactivado.</i>");
                 if (Unidad.Seleccionada != null && Unidad.Seleccionada.jugadorId == JugadorActual)
                 {
                     int pts = puntosMovimientoRestantes.ContainsKey(Unidad.Seleccionada) ? puntosMovimientoRestantes[Unidad.Seleccionada] : 0;
