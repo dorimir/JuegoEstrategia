@@ -17,12 +17,14 @@ internal class NodoRutaHex
     public int puntos;
     public int pasos;
     public NodoRutaHex padre;
+    public int orden;    // orden de llegada (ultimo desempate: el que llego antes)
 }
 
 /// <summary>
 /// Dijkstra sobre el tablero hexagonal con PUNTOS DE MOVIMIENTO:
 /// entrar en una casilla gasta Unidad.CosteMovimientoEn(casilla) (terreno, -1 favorito, +1 penalizado, mínimo 1).
 /// - Orden de exploración: primero menos puntos; a igualdad, menos casillas.
+/// - Casillas abiertas en un MonticuloBinario: sacar la mejor cuesta O(log V), asi la busqueda es O(V log V) y no O(V^2).
 /// - El mapa de influencia NO gasta puntos: se usa con RiesgoPara (0..1) para puntuar dónde terminar,
 ///   y A* lo usa para elegir el camino más seguro.
 /// </summary>
@@ -61,26 +63,22 @@ public static class DijkstraHex
 
         bool limitePasos = maxPasos != int.MaxValue;
 
-        // Estados abiertos y mejor coste conocido por estado (casilla, casillas recorridas si hay límite)
-        List<NodoRutaHex> abiertos = new List<NodoRutaHex>();
+        // Estados abiertos en un monticulo binario (sacar el de menos puntos en O(log n))
+        // y mejor coste conocido por estado (casilla, casillas recorridas si hay límite)
+        MonticuloBinario<NodoRutaHex> abiertos = new MonticuloBinario<NodoRutaHex>(CompararNodos);
+        int llegadas = 0;
         Dictionary<(HexCelda, int), int> mejorPuntos = new Dictionary<(HexCelda, int), int>();
         HashSet<(HexCelda, int)> cerrados = new HashSet<(HexCelda, int)>();
 
         NodoRutaHex raiz = new NodoRutaHex { celda = origen, puntos = 0, pasos = 0, padre = null };
-        abiertos.Add(raiz);
+        raiz.orden = llegadas++;
+        abiertos.Meter(raiz);
         mejorPuntos[(origen, 0)] = 0;
 
         while (abiertos.Count > 0)
         {
             // Sacar el estado de menos puntos; a igualdad, el de menos casillas
-            int indiceMejor = 0;
-            for (int i = 1; i < abiertos.Count; i++)
-            {
-                NodoRutaHex a = abiertos[i], b = abiertos[indiceMejor];
-                if (a.puntos < b.puntos || (a.puntos == b.puntos && a.pasos < b.pasos)) indiceMejor = i;
-            }
-            NodoRutaHex actual = abiertos[indiceMejor];
-            abiertos.RemoveAt(indiceMejor);
+            NodoRutaHex actual = abiertos.SacarMenor();
 
             (HexCelda, int) clave = (actual.celda, limitePasos ? actual.pasos : 0);
             if (!cerrados.Add(clave)) continue;
@@ -122,11 +120,20 @@ public static class DijkstraHex
                 if (mejorPuntos.TryGetValue(claveVecino, out int conocidos) && conocidos <= nuevo.puntos) continue;
 
                 mejorPuntos[claveVecino] = nuevo.puntos;
-                abiertos.Add(nuevo);
+                nuevo.orden = llegadas++;
+                abiertos.Meter(nuevo);
             }
         }
 
         return resultados;
+    }
+
+    /// <summary>Menos puntos; a igualdad, menos casillas; despues, el que llego antes.</summary>
+    private static int CompararNodos(NodoRutaHex a, NodoRutaHex b)
+    {
+        if (a.puntos != b.puntos) return a.puntos.CompareTo(b.puntos);
+        if (a.pasos != b.pasos) return a.pasos.CompareTo(b.pasos);
+        return a.orden.CompareTo(b.orden);
     }
 
     private static InfoRutaHex Info(NodoRutaHex n, bool ocupada)

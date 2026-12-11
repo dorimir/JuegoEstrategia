@@ -246,13 +246,17 @@ public class UtilityAIUnidad : MonoBehaviour
         }
         int costeAntes = Coste(rutasObjetivo, unidad.CeldaActual);
 
+        // Rango de la cercania (coste minimo y maximo), fijado en el primer desplazamiento y usado en todos los del turno:
+        // asi cada casilla tiene la misma utilidad en todo el turno y no puede ir a una casilla y volver a la de antes
+        int costeMin = int.MaxValue, costeMax = int.MinValue;
+
         // Varios desplazamientos: mientras le queden puntos y la nueva casilla mejore lo bastante (no desperdicia puntos)
         for (int paso = 0; paso < maxDesplazamientos; paso++)
         {
             if (unidad == null || unidad.EstaMuerta || unidad.CeldaActual == null) yield break;
             if (paso > 0 && (unidad.PuntosDisponibles() <= 0 || MisionCumplida())) break;
 
-            HexCelda mejorCasilla = ElegirCasilla(mapa, rutasObjetivo, danioEnemigo, danioPlaneado,
+            HexCelda mejorCasilla = ElegirCasilla(mapa, rutasObjetivo, danioEnemigo, danioPlaneado, ref costeMin, ref costeMax,
                 out float mejorUtilidad, out float utilidadQuedarse, out string factores);
 
             bool merece = mejorCasilla != unidad.CeldaActual
@@ -290,6 +294,7 @@ public class UtilityAIUnidad : MonoBehaviour
         Dictionary<HexCelda, InfoRutaHex> rutasObjetivo,
         Dictionary<HexCelda, int> danioEnemigo,
         Dictionary<Unidad, int> danioPlaneado,
+        ref int costeMin, ref int costeMax,
         out float mejorUtilidad, out float utilidadQuedarse, out string factores)
     {
         // 1. Casillas candidatas: la actual y las alcanzables con los puntos que le quedan, solo si tienen camino al destino
@@ -304,9 +309,9 @@ public class UtilityAIUnidad : MonoBehaviour
             }
         }
 
-        // 2. Para normalizar la cercania: coste minimo y maximo entre las candidatas
-        int costeMin = int.MaxValue, costeMax = int.MinValue;
-        if (rutasObjetivo != null)
+        // 2. Para normalizar la cercania: coste minimo y maximo entre las candidatas del PRIMER desplazamiento
+        //    (en los siguientes se mantiene, para que las utilidades no cambien a mitad de turno)
+        if (rutasObjetivo != null && costeMin == int.MaxValue)
         {
             foreach (HexCelda c in candidatas)
             {
@@ -435,7 +440,7 @@ public class UtilityAIUnidad : MonoBehaviour
         // Cercania: 1 en la candidata mas cercana al destino, 0 en la mas lejana (min-max)
         float cercania = 0.5f;
         if (rutasObjetivo != null)
-            cercania = costeMax == costeMin ? 1f : (float)(costeMax - rutasObjetivo[celda].puntos) / (costeMax - costeMin);
+            cercania = costeMax == costeMin ? 1f : Mathf.Clamp01((float)(costeMax - rutasObjetivo[celda].puntos) / (costeMax - costeMin));
 
         // Seguridad: 1 - (dano que puede recibir alli / vida que le queda)
         int danio = 0;
@@ -541,9 +546,12 @@ public class UtilityAIUnidad : MonoBehaviour
             TurnManager.Instancia.DeclararAtaque(unidad, objetivo);
             if (ordenActual == OrdenTactica.Atacar) Informar(EstadoMision.Exito, $"ataca a {objetivo.name}");
         }
-        else if (ordenActual == OrdenTactica.Atacar && habiaEnemigos)
+        else
         {
-            Informar(EstadoMision.Fallo, "tenia enemigos a tiro pero ninguno moria este turno");
+            // No ataca: borra su plan, para que los aliados que deciden despues no cuenten con su dano
+            objetivoPlaneado = null;
+            if (ordenActual == OrdenTactica.Atacar && habiaEnemigos)
+                Informar(EstadoMision.Fallo, "tenia enemigos a tiro pero ninguno moria este turno");
         }
     }
 
@@ -577,9 +585,13 @@ public class UtilityAIUnidad : MonoBehaviour
             if (!unidad.PuedeAtacar(enemigo)) continue;
             habiaEnemigos = true;
 
-            // Coordinacion (sugerencia del profesor): no gastar el ataque en un enemigo que ya va a morir
-            int danioAliados = DanioYaDeclaradoSobre(enemigo)
-                + (soloSiMuere ? DanioPlaneadoSinDeclarar(enemigo) : Planeado(danioPlaneado, enemigo));
+            // Coordinacion (sugerencia del profesor): no gastar el ataque en un enemigo que ya va a morir.
+            // En la fase de ataque, si moriria en el contraataque, solo cuenta el dano YA DECLARADO (nunca muere
+            // contando con un plan); si sobrevive, cuenta tambien los planes de aliados que tambien sobreviven.
+            int declarado = DanioYaDeclaradoSobre(enemigo);
+            bool moririaAtacando = CombateManager.Simular(unidad, enemigo).atacanteMuere;
+            int danioAliados = declarado
+                + (soloSiMuere ? (moririaAtacando ? 0 : DanioPlaneadoSinDeclarar(enemigo)) : Planeado(danioPlaneado, enemigo));
             int resistenciaEnemigo = Mathf.Max(1, CombateManager.CalcularResistencia(enemigo));
             if (enemigo.DanioMarcado + danioAliados >= resistenciaEnemigo) continue;
 
@@ -599,6 +611,8 @@ public class UtilityAIUnidad : MonoBehaviour
             float mision = (enemigo == objetivoPlaneado || enemigo.CeldaActual == objetivoEstrategico) ? 1f : 0f;
 
             float utilidad = w.matar * matar + w.valor * valor + w.seguridad * seguridad + w.mision * mision;
+            // Un aliado ya ha atacado a este enemigo contando conmigo: remato primero (si no, su ataque no serviria)
+            if (soloSiMuere && declarado > 0 && enemigo == objetivoPlaneado) utilidad += 1f;
             if (utilidad > mejorUtilidad)
             {
                 mejorUtilidad = utilidad;
@@ -693,8 +707,8 @@ public class UtilityAIUnidad : MonoBehaviour
 
     /// <summary>
     /// Fase de ataque: dano de los aliados que, al moverse, planearon atacar a 'enemigo', aun no han declarado
-    /// su ataque y todavia pueden hacerlo. Con esto dos unidades pueden matar juntas a un enemigo
-    /// que ninguna mata sola (cada una cuenta con la otra).
+    /// su ataque, todavia pueden hacerlo y sobreviven al contraataque. Con esto dos unidades pueden matar juntas a un enemigo
+    /// que ninguna mata sola. Quien decide no atacar borra su plan, asi nadie cuenta con un aliado que ya ha dicho que no.
     /// </summary>
     private int DanioPlaneadoSinDeclarar(Unidad enemigo)
     {
@@ -705,6 +719,9 @@ public class UtilityAIUnidad : MonoBehaviour
             if (TurnManager.Instancia.TieneAtaqueDeclarado(aliado)) continue;   // ya contado en DanioYaDeclaradoSobre
             UtilityAIUnidad ia = aliado.GetComponent<UtilityAIUnidad>();
             if (ia == null || ia.objetivoPlaneado != enemigo || !aliado.PuedeAtacar(enemigo)) continue;
+            // Solo cuenta con aliados que sobreviven a su ataque: esos rematan seguro; los que moririan solo atacan
+            // si la muerte ya esta asegurada con dano declarado
+            if (CombateManager.Simular(aliado, enemigo).atacanteMuere) continue;
             total += CombateManager.CalcularAtaque(aliado);
         }
         return total;

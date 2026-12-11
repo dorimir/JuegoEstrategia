@@ -43,6 +43,10 @@ public class TurnManager : MonoBehaviour
     private const int numeroJugadores = 2;
     private static readonly List<int> jugadoresIA = new List<int> { 1 };
 
+    [Header("Pruebas")]
+    [Tooltip("Solo para probar: la IA (arbol global + Utility AI) juega tambien el turno del jugador 0. Apagado en el juego normal.")]
+    public bool iaContraIA = false;
+
     [Header("Tiempos de Fases")]
     [SerializeField] private float pausaFaseAutomatica = 0.8f;
 
@@ -56,7 +60,7 @@ public class TurnManager : MonoBehaviour
     public int JugadorActual { get; private set; } = 0;
     public int NumeroTurno { get; private set; } = 1;
     public FaseTurno FaseActual { get; private set; } = FaseTurno.Recursos;
-    public bool TurnoDeIA => jugadoresIA.Contains(JugadorActual);
+    public bool TurnoDeIA => jugadoresIA.Contains(JugadorActual) || iaContraIA;
 
     // Eventos
     public event Action<int, int> OnTurnoIniciado;
