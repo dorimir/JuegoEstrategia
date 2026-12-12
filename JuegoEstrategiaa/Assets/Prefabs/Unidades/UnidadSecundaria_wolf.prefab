@@ -123,7 +123,7 @@ MonoBehaviour:
   puntosDefensa: 1
   influenciaTropaActual: 5
   esAtaque: 0
-  alcanceAtaque: 5
+  alcanceAtaque: 6
   tipoAtaque: 3
   radioDeOido: 6
   defensaBase: 5
