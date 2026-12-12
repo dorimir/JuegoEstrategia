@@ -447,7 +447,8 @@ public class UtilityAIUnidad : MonoBehaviour
         if (danioEnemigo != null) danioEnemigo.TryGetValue(celda, out danio);
         // Regla "pasar junto a un enemigo": solo penaliza al PASAR; pararse en una casilla junto a enemigos no
         // (A* ya intenta que el camino no pase junto a otros), asi que la seguridad no resta nada por eso.
-        int vida = VidaRestante(unidad);
+        // La vida es la que tendria EN ESA casilla (su bono de defensa), no en la que esta ahora
+        int vida = VidaRestante(unidad, celda);
         float seguridad = 1f - Mathf.Clamp01((float)danio / vida);
 
         // Cobertura: bonus de defensa del terreno sobre el maximo que cuenta en combate
@@ -738,6 +739,12 @@ public class UtilityAIUnidad : MonoBehaviour
     private static int VidaRestante(Unidad u)
     {
         return Mathf.Max(1, CombateManager.CalcularResistencia(u) - u.DanioMarcado);
+    }
+
+    /// <summary>Vida que le quedaria si estuviera en 'celda' (resistencia con el bono de defensa de esa casilla).</summary>
+    private static int VidaRestante(Unidad u, HexCelda celda)
+    {
+        return Mathf.Max(1, CombateManager.CalcularResistenciaEn(u, celda) - u.DanioMarcado);
     }
 
     private static int Coste(Dictionary<HexCelda, InfoRutaHex> rutas, HexCelda celda)
