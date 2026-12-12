@@ -106,7 +106,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::UnidadSecundaria_aliado
   jugadorId: 1
   propietario: 1
-  pesoMovimiento: 1
+  pesoMovimiento: 2
   pesoTropas: 7
   pesoEstructuras: 2
   tablero: {fileID: 0}
