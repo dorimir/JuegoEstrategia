@@ -749,8 +749,9 @@ public class BTAIGlobal : MonoBehaviour
     /// <summary>
     /// Ataque en grupo ("fuego concentrado"). El dano se borra al final del turno, asi que un ataque solo sirve si mata,
     /// y casi ningun enemigo muere con un solo golpe (ataque 1-3 contra resistencia 3-4). Por eso se buscan GRUPOS:
-    /// 1. Atacantes posibles de cada enemigo: unidades libres que llegan a atacarle este turno (Dijkstra), desde una
-    ///    casilla SEGURA (ver CasillaDeAtaqueSegura) y que SOBREVIVEN a su contraataque (CombateManager.Simular).
+    /// 1. Atacantes posibles de cada enemigo: unidades libres que llegan a atacarle este turno (Dijkstra) desde una
+    ///    casilla SEGURA en la que SOBREVIVEN a su contraataque (ver MejorAtaqueDesdeCasillaSegura). La fuerza, la vida
+    ///    y el contraataque se calculan EN esa casilla, no en la que esta ahora la unidad.
     /// 2. Con los mas fuertes primero, se suman ataques hasta cubrir la vida que le queda (resistencia - dano marcado
     ///    - dano que mis unidades ya planean hacerle). El grupo es el menor numero de unidades que lo mata (como mucho
     ///    maxAtacantesGrupo); si no llega, ese enemigo no se ataca.
@@ -766,38 +767,40 @@ public class BTAIGlobal : MonoBehaviour
         // Ya hay un ataque en grupo en marcha: le toca al siguiente
         if (SiguienteDelGrupo()) return true;
 
-        // Atacantes posibles de cada enemigo
-        Dictionary<Unidad, List<Unidad>> atacantes = new Dictionary<Unidad, List<Unidad>>();
+        // Atacantes posibles de cada enemigo, con la fuerza que tendrian desde su mejor casilla de ataque
+        Dictionary<Unidad, Dictionary<Unidad, int>> atacantes = new Dictionary<Unidad, Dictionary<Unidad, int>>();
         foreach (Unidad u in UnidadesLibres())
         {
             foreach (Unidad e in DijkstraHex.ObtenerEnemigosAtacablesEsteTurno(u, pizarra.mapa))
             {
-                if (CombateManager.Simular(u, e).atacanteMuere) continue;   // moriria en el contraataque
-                if (!CasillaDeAtaqueSegura(u, e)) continue;
-                if (!atacantes.TryGetValue(e, out List<Unidad> lista)) atacantes[e] = lista = new List<Unidad>();
-                lista.Add(u);
+                int ataque = MejorAtaqueDesdeCasillaSegura(u, e);
+                if (ataque <= 0) continue;   // ninguna casilla segura desde la que sobreviva al contraataque
+                if (!atacantes.TryGetValue(e, out Dictionary<Unidad, int> lista)) atacantes[e] = lista = new Dictionary<Unidad, int>();
+                lista[u] = ataque;
             }
         }
 
         // El enemigo que mata el grupo mas pequeno (a igualdad, el que mas vale)
         Unidad mejorEnemigo = null;
         List<Unidad> mejorGrupo = null;
+        Dictionary<Unidad, int> mejorAtaques = null;
         float mejorValor = float.MinValue;
-        foreach (KeyValuePair<Unidad, List<Unidad>> par in atacantes)
+        foreach (KeyValuePair<Unidad, Dictionary<Unidad, int>> par in atacantes)
         {
             Unidad e = par.Key;
             int falta = VidaQueLeQueda(e);
             if (falta <= 0) continue;   // ya va a morir con lo planeado
 
-            List<Unidad> candidatos = new List<Unidad>(par.Value);
-            candidatos.Sort((a, b) => CombateManager.CalcularAtaque(b).CompareTo(CombateManager.CalcularAtaque(a)));
+            Dictionary<Unidad, int> ataques = par.Value;
+            List<Unidad> candidatos = new List<Unidad>(ataques.Keys);
+            candidatos.Sort((a, b) => ataques[b].CompareTo(ataques[a]));
             List<Unidad> grupo = new List<Unidad>();
             int suma = 0;
             foreach (Unidad u in candidatos)
             {
                 if (suma >= falta || grupo.Count >= maxAtacantesGrupo) break;
                 grupo.Add(u);
-                suma += CombateManager.CalcularAtaque(u);
+                suma += ataques[u];
             }
             if (suma < falta) continue;
 
@@ -806,6 +809,7 @@ public class BTAIGlobal : MonoBehaviour
             {
                 mejorEnemigo = e;
                 mejorGrupo = grupo;
+                mejorAtaques = ataques;
                 mejorValor = valor;
             }
         }
@@ -813,6 +817,7 @@ public class BTAIGlobal : MonoBehaviour
 
         pizarra.objetivoGrupo = mejorEnemigo;
         pizarra.grupoAtaque.AddRange(mejorGrupo);
+        foreach (Unidad u in mejorGrupo) pizarra.ataqueGrupo[u] = mejorAtaques[u];
         if (mejorGrupo.Count > 1)
         {
             List<string> nombres = new List<string>();
@@ -841,7 +846,8 @@ public class BTAIGlobal : MonoBehaviour
             pizarra.grupoAtaque.RemoveAll(u => !EstaLibre(u));
             int falta = VidaQueLeQueda(e);
             int suma = 0;
-            foreach (Unidad u in pizarra.grupoAtaque) suma += CombateManager.CalcularAtaque(u);
+            foreach (Unidad u in pizarra.grupoAtaque)
+                suma += pizarra.ataqueGrupo.TryGetValue(u, out int ataque) ? ataque : CombateManager.CalcularAtaque(u);
             if (falta > 0 && pizarra.grupoAtaque.Count > 0 && suma >= falta)
             {
                 pizarra.unidadElegida = pizarra.grupoAtaque[0];
@@ -851,29 +857,35 @@ public class BTAIGlobal : MonoBehaviour
         }
         pizarra.objetivoGrupo = null;
         pizarra.grupoAtaque.Clear();
+        pizarra.ataqueGrupo.Clear();
         return false;
     }
 
     /// <summary>
-    /// ¿Puede 'u' llegar este turno (o quedarse) a una casilla desde la que ataque a 'e' y donde NO muera
-    /// en el turno del enemigo? Es la misma regla que el veto de la Utility AI (dano enemigo en la casilla,
-    /// MapaDanioEnemigo, menor que la vida que le queda), asi el arbol no da ordenes de ataque que la unidad
-    /// no puede cumplir.
+    /// Fuerza con la que 'u' atacaria a 'e' desde su mejor casilla de ataque de este turno (o la actual); 0 si no hay ninguna valida.
+    /// Una casilla vale si desde ella alcanza a 'e', NO muere alli en el turno del enemigo (misma regla que el veto
+    /// de la Utility AI: dano enemigo en la casilla, MapaDanioEnemigo, menor que la vida) y sobrevive al contraataque.
+    /// Todo se calcula EN esa casilla (terreno favorito, bono de defensa y si el enemigo le alcanza desde alli),
+    /// asi el arbol no da ordenes de ataque que la unidad no puede cumplir.
     /// </summary>
-    private bool CasillaDeAtaqueSegura(Unidad u, Unidad e)
+    private int MejorAtaqueDesdeCasillaSegura(Unidad u, Unidad e)
     {
         Dictionary<HexCelda, int> danio = MapaDanioEnemigo();
-        int vida = Mathf.Max(1, CombateManager.CalcularResistencia(u) - u.DanioMarcado);
 
         List<HexCelda> posiciones = DijkstraHex.ObtenerCasillasAlcanzablesTurno(u, pizarra.mapa);
         posiciones.Add(u.CeldaActual);
+        int mejor = 0;
         foreach (HexCelda c in posiciones)
         {
             if (!DijkstraHex.AlcanzaDesde(u, c, e.CeldaActual, pizarra.mapa)) continue;
+            int vida = Mathf.Max(1, CombateManager.CalcularResistenciaEn(u, c) - u.DanioMarcado);
             danio.TryGetValue(c, out int d);
-            if (d < vida) return true;
+            if (d >= vida) continue;                                                // moriria alli en el turno del enemigo
+            ResultadoCombate sim = CombateManager.SimularDesde(u, c, e);
+            if (sim.atacanteMuere) continue;                                         // moriria en el contraataque
+            mejor = Mathf.Max(mejor, sim.ataqueAtacante);
         }
-        return false;
+        return mejor;
     }
 
     private bool ElegirAtacante()
