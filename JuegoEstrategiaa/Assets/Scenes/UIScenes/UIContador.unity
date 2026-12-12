@@ -15418,6 +15418,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7bd4a4c9f99be6b45be3bd17da2d06b7, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::TurnManager
+  iaContraIA: 0
   pausaFaseAutomatica: 0.8
   monedasBasePorRonda: 1
   monedasPorBandera: 1
@@ -26209,6 +26210,7 @@ MonoBehaviour:
   colorEnProceso: {r: 1, g: 1, b: 1, a: 1}
   colorExito: {r: 0.45, g: 1, b: 0.45, a: 1}
   colorFallo: {r: 1, g: 0.4, b: 0.4, a: 1}
+  colorAtaque: {r: 1, g: 0.65, b: 0.15, a: 1}
 --- !u!1 &1837277326
 GameObject:
   m_ObjectHideFlags: 0
