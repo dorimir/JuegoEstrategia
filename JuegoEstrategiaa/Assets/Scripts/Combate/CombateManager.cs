@@ -116,12 +116,14 @@ public class CombateManager : MonoBehaviour
     // =====================================================================
 
     /// <summary>Fuerza = puntosAtaque + bono si está en su terreno favorito.</summary>
-    public static int CalcularAtaque(Unidad u)
+    public static int CalcularAtaque(Unidad u) => CalcularAtaqueEn(u, u != null ? u.CeldaActual : null);
+
+    /// <summary>Fuerza que tendria la unidad si estuviera en 'celda' (la IA lo usa para valorar casillas a las que aun no ha ido).</summary>
+    public static int CalcularAtaqueEn(Unidad u, HexCelda celda)
     {
         if (u == null) return 0;
 
         int ataque = u.PuntosAtaque - u.PenalizacionAtaque;   // regla "pasar junto a un enemigo"
-        HexCelda celda = u.CeldaActual;
         if (celda != null && celda.terreno == u.TerrenoFavorito)
         {
             ataque += Instancia.bonoAtaqueTerrenoFavorito;
@@ -130,12 +132,14 @@ public class CombateManager : MonoBehaviour
     }
 
     /// <summary>Resistencia = puntosDefensa + bono de defensa de la casilla (con tope).</summary>
-    public static int CalcularResistencia(Unidad u)
+    public static int CalcularResistencia(Unidad u) => CalcularResistenciaEn(u, u != null ? u.CeldaActual : null);
+
+    /// <summary>Resistencia que tendria la unidad si estuviera en 'celda' (la IA lo usa para valorar casillas a las que aun no ha ido).</summary>
+    public static int CalcularResistenciaEn(Unidad u, HexCelda celda)
     {
         if (u == null) return 0;
 
         int resistencia = u.puntosDefensa;
-        HexCelda celda = u.CeldaActual;
         if (celda != null)
         {
             resistencia += Mathf.Min(celda.bonusDefensa, Instancia.topeBonoDefensaTerreno);
@@ -149,15 +153,25 @@ public class CombateManager : MonoBehaviour
     /// </summary>
     public static ResultadoCombate Simular(Unidad atacante, Unidad defensor, int danioPrevistoDefensor = 0, int danioPrevistoAtacante = 0)
     {
-        ResultadoCombate r = new ResultadoCombate();
-        if (atacante == null || defensor == null) return r;
+        if (atacante == null || defensor == null) return new ResultadoCombate();
+        return SimularDesde(atacante, atacante.CeldaActual, defensor, danioPrevistoDefensor, danioPrevistoAtacante);
+    }
 
-        r.ataqueAtacante = CalcularAtaque(atacante);
-        r.hayContraataque = Instancia.contraataqueActivo && defensor.EstaEnAlcance(atacante.CeldaActual);
+    /// <summary>
+    /// Como Simular, pero con el atacante en 'celdaAtaque' (aunque aun no este alli): su fuerza y su resistencia
+    /// son las de esa casilla y el contraataque se mira desde ella. La IA lo usa antes de moverse.
+    /// </summary>
+    public static ResultadoCombate SimularDesde(Unidad atacante, HexCelda celdaAtaque, Unidad defensor, int danioPrevistoDefensor = 0, int danioPrevistoAtacante = 0)
+    {
+        ResultadoCombate r = new ResultadoCombate();
+        if (atacante == null || defensor == null || celdaAtaque == null) return r;
+
+        r.ataqueAtacante = CalcularAtaqueEn(atacante, celdaAtaque);
+        r.hayContraataque = Instancia.contraataqueActivo && defensor.EstaEnAlcance(celdaAtaque);
         r.ataqueDefensor = r.hayContraataque ? CalcularAtaque(defensor) : 0;
 
         r.resistenciaDefensor = CalcularResistencia(defensor);
-        r.resistenciaAtacante = CalcularResistencia(atacante);
+        r.resistenciaAtacante = CalcularResistenciaEn(atacante, celdaAtaque);
 
         r.danioTotalDefensor = defensor.DanioMarcado + danioPrevistoDefensor + r.ataqueAtacante;
         r.danioTotalAtacante = atacante.DanioMarcado + danioPrevistoAtacante + r.ataqueDefensor;

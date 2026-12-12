@@ -36,6 +36,7 @@ public class PizarraIA
     // Ataque en grupo (dura toda la fase: cada tick da la orden de atacar al siguiente del grupo)
     public Unidad objetivoGrupo;                              // enemigo que el grupo va a matar
     public readonly List<Unidad> grupoAtaque = new List<Unidad>();   // atacantes que aun no han recibido la orden
+    public readonly Dictionary<Unidad, int> ataqueGrupo = new Dictionary<Unidad, int>(); // fuerza de cada atacante desde su casilla de ataque
 
     // ---------------- Movimiento: lo que ya se ha decidido este turno ----------------
     public readonly Dictionary<Unidad, Orden> ordenes = new Dictionary<Unidad, Orden>();
@@ -67,6 +68,7 @@ public class PizarraIA
         danioPlaneado.Clear();
         objetivoGrupo = null;
         grupoAtaque.Clear();
+        ataqueGrupo.Clear();
         LimpiarSeleccion();
         TableroCambiado();
     }

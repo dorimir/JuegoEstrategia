@@ -107,7 +107,7 @@ MonoBehaviour:
   jugadorId: 0
   propietario: 0
   pesoMovimiento: 1
-  pesoTropas: 3.5
+  pesoTropas: 7
   pesoEstructuras: 2
   tablero: {fileID: 0}
   velocidad: 2
