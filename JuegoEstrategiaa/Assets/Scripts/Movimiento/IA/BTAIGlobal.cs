@@ -7,7 +7,7 @@ using Orden = UtilityAIUnidad.OrdenTactica;   // la orden que el arbol da a cada
 // =========================================================================
 //  BEHAVIOUR TREE GLOBAL DE LA IA  (ver Docs/BehaviorTree_v10.png)
 //
-//  ? Turno de la IA  (se evalua entero en cada tick)
+//  ? Turno de la IA  (cada tick empieza en la raiz, salvo si un nodo quedo EnCurso: entonces sigue desde el)
 //  |-- -> Fase de reclutamiento
 //  |       ¿fase de reclutamiento? -> ? ( -> Reclutar UNA unidad , Ir a la fase de movimiento )
 //  '-- -> Fase de movimiento

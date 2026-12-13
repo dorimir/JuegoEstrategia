@@ -3,7 +3,7 @@ using UnityEngine;
 
 public static class HexGridUtils
 {
-    // Las 6 direcciones adyacentes en coordenadas axiales //es esto correto? nos dejamos una diagonal y cogemos la vertical pura
+    // Las 6 direcciones adyacentes en coordenadas axiales
     private static readonly Vector2Int[] DireccionesHex = new Vector2Int[]
     {
         new Vector2Int(+1, 0),  new Vector2Int(+1, -1), new Vector2Int(0, -1),

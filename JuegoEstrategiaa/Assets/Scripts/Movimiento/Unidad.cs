@@ -64,6 +64,7 @@ public class Unidad : MonoBehaviour
     //   poder = 2*ataque + defensa + (rangoMovimiento - 2)/2 + (alcance - 1) + (si es Protector: defensaBase/5)
     //   coste = max(1, redondear(poder) - 4)
     // (-4 y no -2 desde que subieron ataque y defensa: asi con las monedas iniciales ya se puede comprar)
+    // Excepcion: con esta formula Papa Noel y el Grinch saldrian a 5, pero su coste es 4 (ver el prefab).
     [Header("Coste de la unidad")]
     [Tooltip("Ver la formula en el comentario de arriba: el precio sigue al poder de la unidad.")]
     [SerializeField] private int coste = 0;

@@ -8,7 +8,7 @@ using UnityEngine;
 /// </summary>
 public enum FaseTurno
 {
-    Recursos,          // 1. Automática: se otorgan recursos a todos según casillas controladas
+    Recursos,          // 1. Automática: se reparten las monedas (fijas + banderas de cada bando)
     Reclutamiento,     // 2. Solo reclutar unidades en cuarteles
     Movimiento,        // 3. Mover unidades hasta agotar puntos de movimiento
     Ataque,            // 4. Decidir si atacar o no a enemigos en rango
@@ -115,7 +115,7 @@ public class TurnManager : MonoBehaviour
                 { TipoRecurso.Oro, 0 },
                 { TipoRecurso.Comida, 0 }
             };
-            monedasPorJugador[i] = 5; // Saldo inicial
+            monedasPorJugador[i] = 5; // Solo se usa si no hay MonedasYBanderas; el saldo inicial real es su monedasIniciales
         }
     }
 

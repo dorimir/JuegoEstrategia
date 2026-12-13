@@ -13,7 +13,7 @@ public class GameMaster : MonoBehaviour
 
     private void Update()
     {
-        if (Input.GetKeyDown(KeyCode.B))  //temporalmente para probar la accion
+        if (Input.GetKeyDown(KeyCode.B))  // Tecla B: el jugador toca la campana de peligro
         {
             PresionarCampanaPeligro();
         }
