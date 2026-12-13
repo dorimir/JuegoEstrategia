@@ -54,6 +54,8 @@ public class PizarraIA
     public Dictionary<HexCelda, int> mapaDanioEnemigo;   // dano que los enemigos pueden hacer en cada casilla
     public readonly Dictionary<Unidad, Dictionary<HexCelda, InfoRutaHex>> rutasPorUnidad =
         new Dictionary<Unidad, Dictionary<HexCelda, InfoRutaHex>>();
+    public readonly Dictionary<Unidad, List<HexCelda>> alcanzablesPorUnidad = new Dictionary<Unidad, List<HexCelda>>();
+    public readonly Dictionary<(Unidad, HexCelda), bool> acercamientoSeguro = new Dictionary<(Unidad, HexCelda), bool>();
 
     /// <summary>Al empezar una fase: borra lo decidido en la fase anterior (los informes se conservan).</summary>
     public void EmpezarFase(int jugador, Dictionary<Vector2Int, HexCelda> mapaCeldas)
@@ -97,6 +99,8 @@ public class PizarraIA
         mapaPeligro = null;
         mapaDanioEnemigo = null;
         rutasPorUnidad.Clear();
+        alcanzablesPorUnidad.Clear();
+        acercamientoSeguro.Clear();
     }
 
     /// <summary>Apunta la orden de una unidad: a partir de ahora ya no esta libre.</summary>

@@ -714,7 +714,7 @@ public class BTAIGlobal : MonoBehaviour
             foreach (Unidad u in UnidadesLibres())
             {
                 int puntos = PuntosHasta(u, central);
-                if (puntos < menosPuntos) { menosPuntos = puntos; pizarra.unidadElegida = u; pizarra.banderaObjetivo = central; }
+                if (puntos < menosPuntos && PuedeAcercarseSeguro(u, central)) { menosPuntos = puntos; pizarra.unidadElegida = u; pizarra.banderaObjetivo = central; }
             }
             if (pizarra.unidadElegida != null)
             {
@@ -935,7 +935,7 @@ public class BTAIGlobal : MonoBehaviour
         foreach (Unidad u in UnidadesLibres())
         {
             int puntos = PuntosHasta(u, central);
-            if (puntos < menosPuntos) { menosPuntos = puntos; pizarra.unidadElegida = u; pizarra.destinoElegido = central; }
+            if (puntos < menosPuntos && PuedeAcercarseSeguro(u, central)) { menosPuntos = puntos; pizarra.unidadElegida = u; pizarra.destinoElegido = central; }
         }
         return pizarra.unidadElegida != null;
     }
@@ -1329,7 +1329,8 @@ public class BTAIGlobal : MonoBehaviour
     /// <summary>
     /// La bandera que menos PUNTOS DE MOVIMIENTO le cuesta a la unidad (Dijkstra),
     /// restando preferenciaBanderaEnemiga a las del enemigo y constanciaMision si la unidad ya
-    /// iba de camino a ella (informe EnProceso de la IA por unidad). Las que no tienen camino no cuentan.
+    /// iba de camino a ella (informe EnProceso de la IA por unidad). Las que no tienen camino no cuentan, ni
+    /// aquellas a las que no puede acercarse este turno sin quedarse donde moriria (PuedeAcercarseSeguro).
     /// </summary>
     private HexCelda MejorBanderaPara(Unidad u, List<HexCelda> banderas, out int mejorPuntuacion)
     {
@@ -1347,6 +1348,7 @@ public class BTAIGlobal : MonoBehaviour
         {
             int puntos = PuntosHasta(u, b);
             if (puntos == int.MaxValue) continue;
+            if (!PuedeAcercarseSeguro(u, b)) continue;   // solo podria quedarse o huir: esa bandera no es para ella este turno
             int puntuacion = puntos
                 - (b.propietario == enemigo ? preferenciaBanderaEnemiga : 0)
                 - (b == destinoAnterior ? constanciaMision : 0);
@@ -1383,6 +1385,42 @@ public class BTAIGlobal : MonoBehaviour
             pizarra.rutasPorUnidad[u] = rutas;
         }
         return rutas.TryGetValue(destino, out InfoRutaHex info) ? info.puntos : int.MaxValue;
+    }
+
+    /// <summary>
+    /// ¿Puede 'u' acercarse ESTE turno a 'destino' sin quedarse en una casilla donde moriria? Hay alguna casilla
+    /// alcanzable mas cerca del destino (en puntos de movimiento) donde el dano enemigo (MapaDanioEnemigo) es menor
+    /// que la vida que tendria alli. Es la misma regla que el veto de la Utility AI: si no hay ninguna, la unidad
+    /// solo podria quedarse o huir, asi que el arbol no le da esa orden.
+    /// </summary>
+    private bool PuedeAcercarseSeguro(Unidad u, HexCelda destino)
+    {
+        if (u == null || u.CeldaActual == null || destino == null) return false;
+        if (pizarra.acercamientoSeguro.TryGetValue((u, destino), out bool guardado)) return guardado;
+
+        // Mismo calculo de cercania que la Utility AI: coste de cada casilla hasta el destino
+        Dictionary<HexCelda, InfoRutaHex> rutasDestino = DijkstraHex.CalcularMapaRutas(destino, pizarra.mapa, u, ignorarUnidades: true);
+        bool puede = false;
+        if (rutasDestino.TryGetValue(u.CeldaActual, out InfoRutaHex desdeAqui))
+        {
+            if (!pizarra.alcanzablesPorUnidad.TryGetValue(u, out List<HexCelda> alcanzables))
+            {
+                alcanzables = DijkstraHex.ObtenerCasillasAlcanzablesTurno(u, pizarra.mapa);
+                pizarra.alcanzablesPorUnidad[u] = alcanzables;
+            }
+
+            Dictionary<HexCelda, int> danio = MapaDanioEnemigo();
+            foreach (HexCelda c in alcanzables)
+            {
+                if (c == null || !rutasDestino.TryGetValue(c, out InfoRutaHex info) || info.puntos >= desdeAqui.puntos) continue;
+                int vida = Mathf.Max(1, CombateManager.CalcularResistenciaEn(u, c) - u.DanioMarcado);
+                danio.TryGetValue(c, out int d);
+                if (d < vida) { puede = true; break; }
+            }
+        }
+
+        pizarra.acercamientoSeguro[(u, destino)] = puede;
+        return puede;
     }
 
     /// <summary>Para cada casilla, cuantos enemigos pueden llegar a ella en su proximo turno.</summary>

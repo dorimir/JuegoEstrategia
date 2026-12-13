@@ -7,8 +7,10 @@ using UnityEngine;
 /// que pueda pagar y se para al quedarse sin puntos, como un coche sin gasolina (Unidad.TramoQuePuedeRecorrer).
 /// - Bloquean el paso: el agua (costeMovimiento >= 999), los cuarteles y CUALQUIER unidad (aliada o enemiga).
 /// - Coste de cada paso = puntos de movimiento que gasta la unidad en esa casilla (Unidad.CosteMovimientoEn)
-///   + riesgo de los mapas de influencia (0..1, sin negativos) multiplicado por sus pesos.
-///   Asi el camino elegido evita las zonas dominadas por el enemigo aunque gaste algo mas de puntos.
+///   + riesgo de tropas del mapa de influencia (0..1, sin negativos) multiplicado por pesoTropas.
+///   Asi el camino elegido evita las zonas dominadas por tropas enemigas aunque gaste algo mas de puntos.
+///   La influencia de ESTRUCTURAS (cuarteles y banderas) no cuenta: no hacen dano, y penalizarla alejaba
+///   a las unidades justo de las banderas enemigas que tienen que capturar.
 /// - Regla "pasar junto a un enemigo": cada enemigo al lado de una casilla por la que PASA suma PesoPasoJuntoEnemigo
 ///   a su coste (al pasar por ahi, la unidad pierde -1 de ataque y -1 de defensa). Asi A* rodea a los enemigos si puede.
 ///   La casilla de destino no cuenta: pararse junto a un enemigo (por ejemplo, para atacarlo) no penaliza.
@@ -30,7 +32,7 @@ public static class AEstrella
     /// <param name="maxPasos">Maximo de casillas del camino (el rango de movimiento de la unidad). Sin limite por defecto.
     /// Con limite, el camino mas seguro que cabe en el rango: un rodeo que no cabe no se elige.</param>
     public static List<HexCelda> BuscarCamino(HexCelda inicio, HexCelda destino, Dictionary<Vector2Int, HexCelda> mapa,
-        int jugadorId = 0, float pesoEstructuras = 2f, bool esAtaque = false, float pesoMovimiento = 1f, float pesoTropas = 4f,
+        int jugadorId = 0, float pesoMovimiento = 1f, float pesoTropas = 4f,
         Unidad unidad = null, int maxPasos = int.MaxValue)
     {
         if (inicio == null || destino == null || mapa == null) return null;
@@ -76,7 +78,7 @@ public static class AEstrella
                 (HexCelda, int) clave = (vecino, limitado ? pasos : 0);
                 if (cerrada.Contains(clave)) continue;
 
-                int g = actual.g + CostePaso(vecino, unidad, jugadorId, pesoEstructuras, esAtaque, pesoMovimiento, pesoTropas, vecino == destino);
+                int g = actual.g + CostePaso(vecino, unidad, jugadorId, pesoMovimiento, pesoTropas, vecino == destino);
 
                 if (abiertos.TryGetValue(clave, out NodoA existente))
                 {
@@ -107,10 +109,10 @@ public static class AEstrella
     }
 
     /// <summary>
-    /// Puntos de movimiento de la casilla para la unidad (x pesoMovimiento) + riesgo de tropas + riesgo de estructuras.
+    /// Puntos de movimiento de la casilla para la unidad (x pesoMovimiento) + riesgo de tropas + enemigos al lado.
     /// Nunca menor que 1, asi la heuristica (distancia hexagonal) es admisible.
     /// </summary>
-    private static int CostePaso(HexCelda celda, Unidad unidad, int jugadorId, float pesoEstructuras, bool esAtaque, float pesoMovimiento, float pesoTropas, bool esDestino)
+    private static int CostePaso(HexCelda celda, Unidad unidad, int jugadorId, float pesoMovimiento, float pesoTropas, bool esDestino)
     {
         InfluenceMapManager influencia = InfluenceMapManager.Instancia;
 
@@ -122,21 +124,18 @@ public static class AEstrella
                 ? influencia.RiesgoTropasPara(unidad, celda)
                 : influencia.RiesgoPara(jugadorId, TipoMapaInfluencia.TropasFusionado, celda);
         }
-        float riesgoEstructuras = (!esAtaque && influencia != null && pesoEstructuras > 0f)
-            ? influencia.RiesgoPara(jugadorId, TipoMapaInfluencia.EstructurasFusionado, celda) : 0f;
 
         int puntosTerreno = unidad != null ? unidad.CosteMovimientoEn(celda) : Mathf.Max(1, celda.costeMovimiento);
         int costeTerreno = Mathf.RoundToInt(puntosTerreno * pesoMovimiento);
         int penalizacionTropas = Mathf.RoundToInt(riesgoTropas * pesoTropas);
-        int penalizacionEstructuras = Mathf.RoundToInt(riesgoEstructuras * pesoEstructuras);
         int bando = unidad != null ? unidad.jugadorId : jugadorId;
         int penalizacionPaso = esDestino ? 0 : Unidad.EnemigosVecinos(celda, bando).Count * PesoPasoJuntoEnemigo;
-        int coste = Mathf.Max(1, costeTerreno + penalizacionTropas + penalizacionEstructuras + penalizacionPaso);
+        int coste = Mathf.Max(1, costeTerreno + penalizacionTropas + penalizacionPaso);
 
         if (MostrarDepuracion && riesgoTropas > 0f)
         {
             Debug.Log($"[AEstrella] ({celda.q}, {celda.r}) puntos={puntosTerreno} riesgoTropas={riesgoTropas:0.00} " +
-                      $"-> +{penalizacionTropas} | estructuras +{penalizacionEstructuras} | junto a enemigos +{penalizacionPaso} | paso={coste}");
+                      $"-> +{penalizacionTropas} | junto a enemigos +{penalizacionPaso} | paso={coste}");
         }
         return coste;
     }
