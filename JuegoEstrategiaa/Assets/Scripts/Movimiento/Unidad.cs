@@ -24,7 +24,6 @@ public class Unidad : MonoBehaviour
     [Header("Pesos de Ruta / Influencia")]
     public float pesoMovimiento = 1f;
     public float pesoTropas = 4f;
-    public float pesoEstructuras = 2f;
 
     [Header("Configuración")]
     [SerializeField] protected HexGridGenerator tablero;
@@ -130,9 +129,6 @@ public class Unidad : MonoBehaviour
         jugadorId = (propietario == Propietario.Jugador) ? 0 : 1;
         RecalcularInfluencia();
     }
-
-    [Header("Debug / Temporal")]
-    public bool esAtaque = false;
 
     public enum TipoAtaque : int
     {
@@ -766,7 +762,7 @@ public class Unidad : MonoBehaviour
         if (tablero == null || celdaActual == null || destino == null) return new List<HexCelda>();
 
         List<HexCelda> camino = AEstrella.BuscarCamino(celdaActual, destino, tablero.ObtenerMapaCeldas(), jugadorId,
-            esAtaque: esAtaque, pesoEstructuras: pesoEstructuras, pesoMovimiento: pesoMovimiento, pesoTropas: pesoTropas,
+            pesoMovimiento: pesoMovimiento, pesoTropas: pesoTropas,
             unidad: this, maxPasos: CasillasDisponibles());
         return TramoQuePuedeRecorrer(camino);
     }

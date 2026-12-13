@@ -223,8 +223,6 @@ public class SpawnManager : MonoBehaviour
                 destino,
                 mapa,
                 aiJugadorId,
-                pesoEstructuras: unidad.pesoEstructuras,
-                esAtaque: false,
                 pesoMovimiento: unidad.pesoMovimiento,
                 pesoTropas: unidad.pesoTropas
             );
