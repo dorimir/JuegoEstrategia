@@ -5,6 +5,7 @@ using UnityEngine;
 // Ensena encima de cada unidad de la IA la orden que le ha dado la IA global, por ejemplo "ORDEN: ATACAR".
 // Solo LEE el informe de UtilityAIUnidad: no cambia nada de la IA.
 // El color del texto dice como va la orden: en proceso, exito o fallo.
+// Solo se ensena la orden de ESTE turno: en el reclutamiento de la IA (antes de que el arbol de las nuevas) no hay etiquetas.
 // En la fase de ataque no hay ordenes nuevas (cada unidad decide sola si ataca): si una unidad ha declarado un ataque,
 // la etiqueta lo anade, por ejemplo "ORDEN: AVANZAR · ATACA A PAPÁ NOEL", en naranja.
 public class OrdenesIA : MonoBehaviour
@@ -24,7 +25,12 @@ public class OrdenesIA : MonoBehaviour
     private void LateUpdate()
     {
         bool esTurnoIA = TurnManager.Instancia != null && TurnManager.Instancia.TurnoDeIA;
-        bool mostrar = !soloEnTurnoDeIA || esTurnoIA;
+        // En el reclutamiento de la IA las unidades aun tienen la orden del turno ANTERIOR (el arbol las borra al
+        // empezar el movimiento y da las nuevas una a una): no se ensenan hasta entonces, para no confundir.
+        bool reclutandoIA = esTurnoIA && TurnManager.Instancia.FaseActual != FaseTurno.Movimiento
+            && TurnManager.Instancia.FaseActual != FaseTurno.Ataque
+            && TurnManager.Instancia.FaseActual != FaseTurno.ResolucionCombate;
+        bool mostrar = (!soloEnTurnoDeIA || esTurnoIA) && !reclutandoIA;
 
         foreach (Unidad u in Unidad.Todas)
         {

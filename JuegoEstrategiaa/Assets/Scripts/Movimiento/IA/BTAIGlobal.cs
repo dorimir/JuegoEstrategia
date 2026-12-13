@@ -1278,6 +1278,7 @@ public class BTAIGlobal : MonoBehaviour
     /// con su PRIORIDAD = riesgo x valor (normal = 1, central = 2: da el doble de monedas y cuenta doble para ganar).
     /// Riesgo de la zona = el mayor riesgo entre la bandera y las casillas a radioZonaBanderas.
     /// Tambien se le pasa a la IA de cada unidad, para que pueda cambiar de objetivo y defender una.
+    /// No cuenta las que ya tienen una unidad mia encima: esas ya estan defendidas.
     /// </summary>
     private Dictionary<HexCelda, float> BanderasAmenazadas(HashSet<HexCelda> excluir)
     {
@@ -1289,6 +1290,7 @@ public class BTAIGlobal : MonoBehaviour
         {
             if (bandera == null || !EsBandera(bandera) || bandera.propietario != MiPropietario()) continue;
             if (excluir != null && excluir.Contains(bandera)) continue;
+            if (TieneUnidadMiaEncima(bandera)) continue;   // ya hay una unidad mia en ella: esta defendida
 
             float riesgo = 0f;
             foreach (HexCelda c in HexGridUtils.ObtenerCasillasEnRango(bandera, radioZonaBanderas, pizarra.mapa))
@@ -1303,11 +1305,22 @@ public class BTAIGlobal : MonoBehaviour
         // se le da la prioridad maxima (riesgo 1 x valor 2), por encima de cualquier bandera normal (maximo 1).
         HexCelda central = BanderaCentral();
         if (central != null && central.propietario == MiPropietario() && (excluir == null || !excluir.Contains(central))
+            && !TieneUnidadMiaEncima(central)
             && MapaPeligro().TryGetValue(central, out int enemigosQueLlegan) && enemigosQueLlegan > 0)
         {
             amenazadas[central] = ValorBandera(central);
         }
         return amenazadas;
+    }
+
+    /// <summary>
+    /// Una bandera con una unidad mia encima ya esta defendida, sea cual sea la orden de esa unidad
+    /// (por ejemplo, la que acaba de capturarla): no hace falta mandar a otra.
+    /// </summary>
+    private bool TieneUnidadMiaEncima(HexCelda bandera)
+    {
+        Unidad encima = Unidad.EnCelda(bandera);
+        return encima != null && !encima.EstaMuerta && encima.jugadorId == pizarra.jugadorId;
     }
 
     /// <summary>
