@@ -133,7 +133,7 @@ public class UtilityAIUnidad : MonoBehaviour
         defenderEstructuras = new PesosMovimiento(0.20f, 0.35f, 0.15f, 0.30f),
         defenderTropas = new PesosMovimiento(0.25f, 0.30f, 0.15f, 0.30f),
         capturar = new PesosMovimiento(0.35f, 0.30f, 0.10f, 0.25f),
-        avanzar = new PesosMovimiento(0.35f, 0.35f, 0.15f, 0.15f),
+        avanzar = new PesosMovimiento(0.45f, 0.25f, 0.15f, 0.15f),
         ataque = new PesosAtaque(0.30f, 0.20f, 0.40f, 0.10f),
         umbralAtaque = 0.30f,
         agresividad = 1.2f,
