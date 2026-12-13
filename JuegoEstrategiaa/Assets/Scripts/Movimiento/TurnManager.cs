@@ -810,10 +810,10 @@ public class TurnManager : MonoBehaviour
 
         yield return new WaitForSeconds(pausaFaseAutomatica);
 
-        // Final de turno (como en Magic): el daño marcado desaparece y
-        // los efectos "hasta final de turno" (campana de los renos) terminan.
+        // Final de turno (como en Magic): el daño marcado desaparece.
+        // La defensa de la campana NO se quita aqui: dura todo el turno del enemigo (que es cuando sirve)
+        // y se quita al empezar el siguiente movimiento de su dueno (UnidadSecundaria.NuevoTurno).
         Unidad.LimpiarDanioTodas();
-        UnidadSecundaria.ResetearDefensaDeTodosLosRenos();
 
         procesandoFaseAutomatica = false;
 

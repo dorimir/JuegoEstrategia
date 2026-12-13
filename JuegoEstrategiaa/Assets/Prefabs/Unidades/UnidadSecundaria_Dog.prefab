@@ -108,7 +108,6 @@ MonoBehaviour:
   propietario: 1
   pesoMovimiento: 1
   pesoTropas: 5
-  pesoEstructuras: 2
   tablero: {fileID: 0}
   velocidad: 2
   coordenadaInicial: {x: 0, y: 0}
@@ -122,8 +121,7 @@ MonoBehaviour:
   puntosAtaque: 2
   puntosDefensa: 2
   influenciaTropaActual: 6
-  esAtaque: 0
   alcanceAtaque: 1
   tipoAtaque: 1
   radioDeOido: 4
-  defensaBase: 10
+  defensaBase: 4

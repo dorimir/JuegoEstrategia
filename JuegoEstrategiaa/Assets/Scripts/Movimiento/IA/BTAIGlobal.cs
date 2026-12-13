@@ -627,16 +627,14 @@ public class BTAIGlobal : MonoBehaviour
         List<Unidad> llamados = pizarra.candidatas;
         UnidadSecundaria.ActivarCampanaPeligro(aliado, llamados.Contains);
 
-        int acuden = 0;
-        foreach (Unidad p in llamados)
+        // Solo acude un Protector por unidad (el mas cercano que llega); el resto sigue libre para otras ordenes
+        UnidadSecundaria protector = UnidadSecundaria.ProtectorDe(aliado);
+        if (protector != null && llamados.Contains(protector))
         {
-            bool acude = p.EnMovimiento || Distancia(p.CeldaActual, aliado.CeldaActual) <= 1;
-            if (!acude) continue;
-            pizarra.Asignar(p, Orden.DefenderTropas, aliado.CeldaActual);
-            IAUnidad(p).AsignarOrden(Orden.DefenderTropas, aliado.CeldaActual);
-            acuden++;
+            pizarra.Asignar(protector, Orden.DefenderTropas, aliado.CeldaActual);
+            IAUnidad(protector).AsignarOrden(Orden.DefenderTropas, aliado.CeldaActual);
         }
-        Log($"acuden {acuden} protector(es) a la campana de {aliado.name}.");
+        Log(protector != null ? $"acude {protector.name} a la campana de {aliado.name}." : $"ningun protector acude a la campana de {aliado.name}.");
         return true;
     }
 

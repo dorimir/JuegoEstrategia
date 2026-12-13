@@ -6,9 +6,11 @@ public class UnidadSecundaria : Unidad
 {
     // =====================================================================
     //  DEFENSA GRUPAL (solo unidades de tipo Protector: reno, perro)
-    //  Cuando un aliado toca la campana, cada Protector que la oye y puede
+    //  Cuando un aliado toca la campana, el Protector MAS CERCANO que la oye y puede
     //  llegar a una casilla junto a el corre a protegerlo y le da defensa extra
-    //  hasta el final del turno. El resto de tipos ignora la campana.
+    //  hasta el inicio de su siguiente turno (asi le protege durante el turno del enemigo).
+    //  Solo un Protector por unidad: si ya tiene uno, la campana no hace nada.
+    //  El resto de tipos ignora la campana.
     // =====================================================================
 
     [Header("Defensa Grupal (solo tipo Protector)")]
@@ -53,52 +55,84 @@ public class UnidadSecundaria : Unidad
     /// </summary>
     public static void ActivarCampanaPeligro(Unidad unidadQueAlerta, System.Predicate<Unidad> puedeResponder = null)
     {
-        if (unidadQueAlerta == null) return;
+        if (unidadQueAlerta == null || unidadQueAlerta.CeldaActual == null) return;
+
+        // Solo un Protector por unidad: si ya la protege uno, no acude otro
+        if (ProtectorDe(unidadQueAlerta) != null)
+        {
+            Debug.Log($"{unidadQueAlerta.name} ya tiene un Protector: la campana no llama a otro.");
+            return;
+        }
 
         casillasReservadas.Clear();
 
-        // Copia: la lista Todas podria cambiar mientras se recorre
+        // Candidatos: Protectores aliados (copia: la lista Todas podria cambiar mientras se recorre)
+        List<UnidadSecundaria> candidatos = new List<UnidadSecundaria>();
         foreach (Unidad unidad in new List<Unidad>(Todas))
         {
             if (unidad is UnidadSecundaria protector
                 && protector.EsProtector
                 && protector != unidadQueAlerta
                 && protector.jugadorId == unidadQueAlerta.jugadorId
+                && protector.CeldaActual != null
                 && (puedeResponder == null || puedeResponder(protector)))
             {
-                protector.AccionDefensaGrupal(unidadQueAlerta);
+                candidatos.Add(protector);
             }
+        }
+
+        // Acude el mas cercano que de verdad puede llegar; los demas se quedan donde estan
+        Vector2Int posAlerta = new Vector2Int(unidadQueAlerta.CeldaActual.q, unidadQueAlerta.CeldaActual.r);
+        candidatos.Sort((a, b) =>
+            HexGridUtils.CalcularDistanciaHex(new Vector2Int(a.CeldaActual.q, a.CeldaActual.r), posAlerta)
+            .CompareTo(HexGridUtils.CalcularDistanciaHex(new Vector2Int(b.CeldaActual.q, b.CeldaActual.r), posAlerta)));
+
+        foreach (UnidadSecundaria protector in candidatos)
+        {
+            if (protector.AccionDefensaGrupal(unidadQueAlerta)) break;
         }
 
         casillasReservadas.Clear();
     }
 
+    /// <summary>El Protector que esta protegiendo a esta unidad (con su defensa extra), o null.</summary>
+    public static UnidadSecundaria ProtectorDe(Unidad u)
+    {
+        if (u == null) return null;
+        foreach (Unidad otra in Todas)
+        {
+            if (otra is UnidadSecundaria p && p.unidadEnAlerta == u && p.defensaAplicadaAUnidadAlerta != 0) return p;
+        }
+        return null;
+    }
+
     /// <summary>
     /// El Protector corre junto al aliado alertado. La defensa extra solo se aplica
     /// si de verdad puede llegar (hay casilla libre a su alcance y un camino).
+    /// Devuelve true si acude (y da la defensa).
     /// </summary>
-    public void AccionDefensaGrupal(Unidad unidadAlerta)
+    public bool AccionDefensaGrupal(Unidad unidadAlerta)
     {
-        if (!EsProtector) return;
-        if (EstaMuerta || unidadAlerta == null || unidadAlerta.EstaMuerta) return;
+        if (!EsProtector) return false;
+        if (EstaMuerta || unidadAlerta == null || unidadAlerta.EstaMuerta) return false;
 
         if (CeldaActual == null || unidadAlerta.CeldaActual == null)
         {
             Debug.LogWarning($"{name}: AccionDefensaGrupal cancelada (unidad o casilla nula).");
-            return;
+            return false;
         }
 
         if (EnMovimiento)
         {
             Debug.Log($"{name}: ya se esta moviendo, no puede responder a la campana.");
-            return;
+            return false;
         }
 
         float distanciaMundo = Vector3.Distance(transform.position, unidadAlerta.transform.position);
-        if (distanciaMundo > radioDeOido) return;
+        if (distanciaMundo > radioDeOido) return false;
 
         if (tablero == null) tablero = FindAnyObjectByType<HexGridGenerator>();
-        if (tablero == null) return;
+        if (tablero == null) return false;
         Dictionary<Vector2Int, HexCelda> mapa = tablero.ObtenerMapaCeldas();
 
         // Ya esta pegado al aliado: protege sin moverse
@@ -110,21 +144,22 @@ public class UnidadSecundaria : Unidad
         {
             AplicarDefensa(unidadAlerta);
             Debug.Log($"{name} ya esta junto a {unidadAlerta.name} y lo protege.");
-            return;
+            return true;
         }
 
         List<HexCelda> camino = BuscarCaminoHaciaAliado(unidadAlerta, mapa);
         if (camino == null)
         {
             Debug.Log($"{name}: no puede llegar junto a {unidadAlerta.name} (sin casilla libre o no le llegan los {PuntosDisponibles()} puntos de movimiento).");
-            return;
+            return false;
         }
 
-        if (!MoverPorCamino(camino)) return;
+        if (!MoverPorCamino(camino)) return false;
 
         casillasReservadas.Add(camino[camino.Count - 1]);
         AplicarDefensa(unidadAlerta);
         Debug.Log($"{name} reacciona a la campana y corre a proteger a {unidadAlerta.name}.");
+        return true;
     }
 
     /// <summary>
