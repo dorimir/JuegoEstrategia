@@ -63,6 +63,7 @@ public class HexCelda : MonoBehaviour
     private void Awake()
     {
         spriteRenderer = GetComponent<SpriteRenderer>();
+        ConfigurarCelda(q, r, terreno);
     }
 
     private void OnValidate()
