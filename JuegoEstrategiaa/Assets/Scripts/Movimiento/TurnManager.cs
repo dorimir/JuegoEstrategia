@@ -3,9 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
-/// <summary>
-/// Fases del ciclo de turno del juego de estrategia.
-/// </summary>
 public enum FaseTurno
 {
     Recursos,          // 1. Automática: se otorgan recursos a todos según casillas controladas
@@ -15,9 +12,7 @@ public enum FaseTurno
     ResolucionCombate  // 5. Automática: resolución y cálculo de daños de combates
 }
 
-/// <summary>
-/// Representa una declaración de ataque entre dos unidades.
-/// </summary>
+
 [Serializable]
 public class DeclaracionAtaque
 {
@@ -31,10 +26,7 @@ public class DeclaracionAtaque
     }
 }
 
-/// <summary>
-/// Gestor modular de turnos y fases de juego.
-/// Partida de 1 jugador humano (jugador 0) contra 1 IA (jugador 1).
-/// </summary>
+
 public class TurnManager : MonoBehaviour
 {
     public static TurnManager Instancia { get; private set; }
@@ -79,7 +71,6 @@ public class TurnManager : MonoBehaviour
     private readonly Dictionary<int, Dictionary<TipoRecurso, int>> recursosPorJugador = new Dictionary<int, Dictionary<TipoRecurso, int>>();
     private readonly Dictionary<int, int> monedasPorJugador = new Dictionary<int, int>();
 
-    /// <summary>Ataques declarados esta fase (lo usa CombateManager para dibujar flechas y previsualizar).</summary>
     public IReadOnlyList<DeclaracionAtaque> AtaquesDeclarados => ataquesDeclarados;
 
     private Coroutine corrutinaFaseActiva;
@@ -293,9 +284,7 @@ public class TurnManager : MonoBehaviour
     private Rect rectHUDMinimizado = new Rect(10, 10, 320, 42);
     [SerializeField] private bool hudMinimizado = true;
 
-    /// <summary>
-    /// Comprueba si el cursor del ratón se encuentra dentro del área del HUD de turnos.
-    /// </summary>
+
     public bool ElRatonEstaSobreHUD()
     {
         Vector2 mouseGUI = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
@@ -303,9 +292,7 @@ public class TurnManager : MonoBehaviour
         return actual.Contains(mouseGUI);
     }
 
-    /// <summary>
-    /// Compatibilidad hacia atrás: pasar turno o avanzar fase según el contexto.
-    /// </summary>
+
     public void FinalizarTurno()
     {
         AvanzarFase();
@@ -654,14 +641,14 @@ public class TurnManager : MonoBehaviour
         return true;
     }
 
-    /// <summary>Puntos de movimiento que le quedan a la unidad en esta fase.</summary>
+
     public int PuntosMovimientoRestantes(Unidad u)
     {
         if (u == null) return 0;
         return puntosMovimientoRestantes.TryGetValue(u, out int pts) ? pts : u.PuntosMovimientoPorTurno;
     }
 
-    /// <summary>Casillas que le quedan a la unidad en esta fase (su rango de movimiento del turno).</summary>
+
     public int CasillasMovimientoRestantes(Unidad u)
     {
         if (u == null) return 0;
@@ -701,9 +688,7 @@ public class TurnManager : MonoBehaviour
         AlternarAtaque(atacante, objetivo);
     }
 
-    /// <summary>
-    /// Alterna la declaración de ataque hacia un objetivo (clic para fijar, segundo clic para cancelar).
-    /// </summary>
+
     public void AlternarAtaque(Unidad atacante, Unidad objetivo)
     {
         if (Time.frameCount == ultimoFrameAccionAtaque) return;
